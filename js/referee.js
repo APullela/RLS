@@ -202,6 +202,12 @@ export class Referee {
         this.toLobby();
         this.push();
         return;
+      case 'end': // the host calls the round off: everyone back to the lobby, nobody wins it
+        if (!isHost || this.practice || (this.phase !== 'playing' && this.phase !== 'scatter')) return;
+        this.toLobby();
+        this.feed('The host ended the round');
+        this.push();
+        return;
       case 'rematch': // straight into another round with the same players and settings
         if (!isHost || this.phase !== 'over') return;
         this.toLobby();
@@ -227,7 +233,7 @@ export class Referee {
     const token = typeof msg.token === 'string' ? msg.token.slice(0, 40) : '';
     const known = token && this.list().find((q) => q.token === token);
     if (known) return this.rebind(known, from, now);
-    if (this.phase !== 'lobby') { this.send(from, { t: 'reject', text: 'That game has already started.' }); return 'kick'; }
+    if (this.phase !== 'lobby') { this.send(from, { t: 'reject', retry: true, text: 'That round has already started. You can join once it ends and the host is back in the lobby: the code is filled in for you.' }); return 'kick'; }
     if (this.players.size >= MAX_PLAYERS) { this.send(from, { t: 'reject', text: `That game is full (${MAX_PLAYERS} players).` }); return 'kick'; }
     const used = new Set(this.list().map((q) => q.color));
     const color = COLORS.findIndex((_, i) => !used.has(i));

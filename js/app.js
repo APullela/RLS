@@ -348,11 +348,12 @@ $('#againBtn').addEventListener('click', () => net.toHost({ t: 'again' }));
 $('#rematchBtn').addEventListener('click', () => net.toHost({ t: 'rematch' }));
 
 let leaving = false;
-function leave() {
+function leave(keepCode = false) {
   leaving = true;
   sayBye();
   sessionStorage.removeItem('camtag-session');
-  location.href = location.pathname;
+  // Turned away from a round in progress: come back with the code filled in, ready to try again.
+  location.href = keepCode && net?.code ? `${location.pathname}?code=${net.code}` : location.pathname;
 }
 
 // Tell the host straight away when this page closes, instead of waiting for the timeout.
@@ -758,7 +759,13 @@ $('#menuBtn').addEventListener('click', () => {
   trigger = false;
   $('#menuSound').checked = audio.on;
   $('#menuVoice').checked = voice.on;
+  $('#menuEnd').hidden = !net?.isHost || !!view?.practice || !['playing', 'scatter'].includes(view?.phase);
   $('#menu').classList.remove('hidden');
+});
+$('#menuEnd').addEventListener('click', () => {
+  if (!confirm('End this round for everyone and go back to the lobby? Nobody wins it.')) return;
+  $('#menu').classList.add('hidden');
+  net.toHost({ t: 'end' });
 });
 $('#menuResume').addEventListener('click', () => $('#menu').classList.add('hidden'));
 $('#menuSound').addEventListener('change', (e) => { setSound(e.target.checked); $('#soundToggle').checked = e.target.checked; });
@@ -1819,7 +1826,7 @@ function onServerMsg(msg) {
       break;
     case 'reject':
       alert(msg.text);
-      leave();
+      leave(!!msg.retry);
       break;
   }
 }

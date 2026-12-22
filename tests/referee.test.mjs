@@ -47,6 +47,18 @@ const north = { heading: 0, person: true, hue: null };
   g.ref.handle('A', { t: 'weapon', weapon: 'bazooka' });
   assert.equal(g.p('A').weapon, 'sniper');
   assert.equal(g.ref.handle('Z', { t: 'join', name: 'Z' }), 'ok');
+  {
+    const late = setup();
+    late.ref.handle('H', { t: 'start' });
+    assert.equal(late.ref.handle('L', { t: 'join', name: 'Late' }), 'kick', 'no joining mid-round');
+    assert.equal(late.last('L', 'reject').retry, true, 'but told to try again after it');
+    late.ref.handle('A', { t: 'end' });
+    assert.equal(late.ref.phase, 'scatter', 'only the host ends a round');
+    late.ref.handle('H', { t: 'end' });
+    assert.equal(late.ref.phase, 'lobby', 'the host calls it off');
+    assert.equal(late.p('H').wins || 0, 0, 'nobody wins it');
+    assert.equal(late.ref.handle('L', { t: 'join', name: 'Late' }), 'ok', 'now the late friend gets in');
+  }
   g.ref.handle('H', { t: 'start' });
   assert.equal(g.ref.phase, 'lobby', 'cannot start while someone is not ready');
 }
