@@ -660,3 +660,27 @@ console.log('all referee tests passed');
   assert.deepEqual(f.kill, { by: 'H', byId: 'H', byColor: g.p('H').color, to: 'A', toId: 'A', toColor: g.p('A').color, weapon: 'sniper', head: true });
   assert.match(f.text, /H ⊕ A \(Sniper\)/, 'plain text too, for older clients');
 }
+
+// Near misses: a shot toward an enemy that misses them is heard, with where it came from
+{
+  const g = setup({ players: ['H', 'A', 'B'] });
+  g.ref.handle('H', { t: 'start' });
+  g.advance(20000);
+  const whizzes = (id) => (g.inbox.get(id) || []).filter((m) => m.t === 'whizz').length;
+  g.ref.handle('H', { t: 'shot', heading: 5, person: false, hue: null }); // nobody in the crosshair
+  const w = g.last('A', 'whizz');
+  assert.ok(w, 'A, 30 m north, hears the shot go past');
+  assert.equal(w.from, 180, 'from the south, where H is');
+  assert.equal(w.dist, 30);
+  assert.equal(g.last('B', 'whizz'), undefined, 'B, off to the east, does not');
+  g.advance(WEAPONS.rifle.fireMs + 10);
+  g.ref.handle('H', { t: 'shot', heading: 5, person: false, hue: null });
+  assert.equal(whizzes('A'), 1, 'rapid fire does not flood the warning');
+  g.advance(1000);
+  g.ref.handle('H', { t: 'shot', ...north });
+  assert.equal(g.last('H', 'shot').hit, true);
+  assert.equal(whizzes('A'), 1, 'a hit is felt, not heard');
+  g.advance(1000);
+  g.ref.handle('H', { t: 'shot', heading: 90, person: false, hue: null });
+  assert.equal(whizzes('B'), 1, 'B hears one aimed their way');
+}

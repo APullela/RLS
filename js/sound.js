@@ -128,6 +128,10 @@ export const sfx = {
   zone: () => tone({ freq: 300, to: 250, dur: 0.2, type: 'sawtooth', vol: 0.1 }),
   scan: () => [1200, 900, 1200].forEach((f, i) => tone({ freq: f, dur: 0.08, type: 'sine', vol: 0.12, delay: i * 0.12 })),
   zoom: () => noise({ dur: 0.05, vol: 0.2, freq: 5000, type: 'highpass' }),
+  whizz: (dist = 30) => {
+    noise({ dur: 0.22, vol: 0.3, freq: 7000, sweep: 1800, type: 'bandpass', q: 5 });            // the round going past
+    noise({ dur: 0.14, vol: 0.18, freq: 900, type: 'lowpass', delay: Math.min(dist / 340, 0.4) }); // the shot, a moment later
+  },
   swap: () => { noise({ dur: 0.05, vol: 0.3, freq: 1400, type: 'bandpass', q: 3 }); noise({ dur: 0.05, vol: 0.35, freq: 3200, type: 'bandpass', q: 4, delay: 0.22 }); },
   pin: () => { noise({ dur: 0.04, vol: 0.35, freq: 5000, type: 'highpass' }); noise({ dur: 0.05, vol: 0.3, freq: 3000, type: 'bandpass', q: 5, delay: 0.08 }); },
   toss: () => noise({ dur: 0.25, vol: 0.25, freq: 800, type: 'bandpass', q: 1.5, sweep: 2400 }),

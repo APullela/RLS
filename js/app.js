@@ -943,11 +943,11 @@ function addFeed(text, kill) {
   setTimeout(() => li.remove(), 5400);
 }
 
-function damageArc(fromBearing) {
+function damageArc(fromBearing, near = false) {
   const h = sensors.heading;
   if (fromBearing == null || h == null) return;
   const el = document.createElement('div');
-  el.className = 'darc';
+  el.className = near ? 'darc near' : 'darc';
   el.style.transform = `rotate(${fromBearing - h}deg)`;
   $('#dmgDirs').appendChild(el);
   setTimeout(() => el.remove(), 1900);
@@ -1596,6 +1596,11 @@ function onServerMsg(msg) {
       }
       break;
     }
+    case 'whizz': // shot at and missed: where it came from
+      sfx.whizz(msg.dist);
+      vibrate(20);
+      damageArc(msg.from, true);
+      break;
     case 'mates':
       mates = { list: msg.list, t: Date.now() };
       break;

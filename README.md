@@ -46,6 +46,7 @@ The host can also set starting HP, the time limit, the zone size, the spread-out
 - **Supply drops** appear on the compass. Walk within 8 m to claim armour plus a bonus item.
 - Three kills in a row unlock a **scan** that shows enemies on your compass.
 - In team games your **teammates** show on your radar and compass with their distance. Enemies never do, except through a scan.
+- **Incoming fire:** a shot aimed roughly your way that misses you is heard going past, and a yellow arc shows where it came from.
 - **Target ID:** when the camera reads a shirt colour under the crosshair, the name of the player wearing it shows above (green, with a green crosshair, for a teammate).
 - A dropped connection gets 45 s to rejoin before the player is out.
 - **Kill cam:** each eliminating shot sends a stamped photo of the moment to the player who was hit. The photo of the round's final kill goes to everyone, and each player's own kill photos appear on their results screen. Photos are held in memory only and go only to the phones in the game.

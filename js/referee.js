@@ -14,6 +14,8 @@ const MAX_SPEED = 15;       // m/s; faster GPS jumps are ignored as spoofing or 
 const LAG_MS = 250;         // allowance for network delay on reloads and fire rate
 const GRACE_MS = 45000;     // a dropped player has this long to reconnect mid-game
 const PHOTO_MS = 10000;     // a kill-cam photo must follow its kill within this
+const NEAR_MISS_DEG = 25;   // a shot this close to your bearing that misses you is heard going past
+const WHIZZ_MS = 700;       // at most one near-miss warning per player in this time
 const PHOTO_MAX = 60000;    // characters in a kill-cam photo's data URL
 
 const SETTINGS = {
@@ -394,6 +396,7 @@ export class Referee {
       now,
       spread: w.spread,
     });
+    this.warnNear(shooter, msg.heading, r.hit ? r.target : null, w, now);
     if (!r.hit) { reply({ hit: false, reason: r.reason, ammo: shooter.ammo }); return; }
 
     const target = r.target;
@@ -409,6 +412,19 @@ export class Referee {
     // and its kill-cam photo must not reach the victim before the news that they are down.
     this.push();
     reply({ hit: true, target: target.name, dmg, head, killed, dist: Math.round(r.dist), ammo: shooter.ammo });
+  }
+
+  /** Gunfire is heard: an enemy the shot went roughly toward, but didn't hit, learns where it came from. */
+  warnNear(shooter, heading, hit, w, now) {
+    if (!Number.isFinite(heading) || !shooter.pos || now - shooter.pos.t > STALE_MS) return;
+    for (const q of this.list()) {
+      if (q === shooter || q === hit || !q.alive || !q.connected || !this.foes(shooter, q)) continue;
+      if (!q.pos || now - q.pos.t > STALE_MS || now - (q.lastWhizz || 0) < WHIZZ_MS) continue;
+      const d = distance(shooter.pos, q.pos);
+      if (d > Math.max(60, w.range[1]) || angDiff(heading, bearing(shooter.pos, q.pos)) > NEAR_MISS_DEG) continue;
+      q.lastWhizz = now;
+      this.send(q.id, { t: 'whizz', from: Math.round(bearing(q.pos, shooter.pos)), dist: Math.round(d) });
+    }
   }
 
   /** Kill cam: the shooter's photo of their last kill goes to the player they hit, or to everyone if it ended the round. */

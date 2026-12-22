@@ -576,6 +576,7 @@ body.scoped #radarHud { display: none; }
   animation: darc 1.8s ease-out forwards;
 }
 @keyframes darc { 0% { opacity: 1; } 100% { opacity: 0; } }
+.darc.near { left: -90px; top: -90px; width: 180px; height: 180px; border-width: 4px; border-top-color: rgba(255, 214, 10, 0.9); filter: drop-shadow(0 0 5px rgba(255, 214, 10, 0.8)); animation-duration: 1.2s; }
 
 #shotMsg {
   position: absolute; left: 0; right: 0; top: calc(50% + 62px);
