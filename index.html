@@ -35,6 +35,11 @@
         <button id="joinBtn">Join</button>
       </div>
       <p id="homeMsg" class="msg" role="status"></p>
+      <div id="inAppWarn" class="warn" hidden>
+        <strong>Open this in Safari or Chrome.</strong>
+        This app's built-in browser can't use the camera. <span id="inAppHow"></span>
+      </div>
+      <p class="hint center">Tapping Host or Join asks for your camera, location and motion sensors.</p>
 
       <details class="how">
         <summary>How it works</summary>
@@ -59,8 +64,9 @@
       </div>
 
       <div class="step">
-        <button id="sensorBtn" class="primary">Enable camera, location &amp; compass</button>
-        <p id="sensorStatus" class="msg" role="status">All three are needed to aim. Nothing leaves your phone except your position, which only the host's phone sees.</p>
+        <ul id="permList" class="perms"></ul>
+        <button id="permRetry" class="primary" hidden>Try again</button>
+        <p id="permHint" class="msg" role="status"></p>
       </div>
 
       <h2>Your colour: <span id="myColorName"></span></h2>

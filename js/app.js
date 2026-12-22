@@ -1,6 +1,7 @@
 import { COLORS, MAX_PLAYERS, COOLDOWN_MS, resolveShot, distance } from './rules.js';
-import { sensors, requestOrientationPermission, startCompass, startGPS, compassLabel } from './sensors.js';
-import { loadModel, analyzeFrame } from './vision.js';
+import { sensors, compassLabel } from './sensors.js';
+import { analyzeFrame } from './vision.js';
+import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint } from './permissions.js';
 import { Net, cleanCode } from './net.js';
 import { sfx, unlockAudio } from './sound.js';
 
@@ -37,6 +38,10 @@ if (urlCode) $('#codeIn').value = urlCode;
 if (!window.isSecureContext) {
   setMsg($('#homeMsg'), 'Open this page over https:// or the camera and GPS will not work.', true);
 }
+if (inAppBrowser()) {
+  $('#inAppWarn').hidden = false;
+  $('#inAppHow').textContent = openInBrowserHint();
+}
 
 function readName() {
   const n = $('#name').value.trim().slice(0, 16);
@@ -55,6 +60,7 @@ function libsMissing() {
 
 $('#hostBtn').addEventListener('click', async () => {
   const name = readName(); if (!name || libsMissing()) return;
+  askPermissions(); // first, while the tap still counts: iOS needs it for the prompts
   unlockAudio();
   setBusy(true); setMsg($('#homeMsg'), 'Creating game…');
   try {
@@ -77,6 +83,7 @@ async function join() {
   const name = readName(); if (!name || libsMissing()) return;
   const code = cleanCode($('#codeIn').value);
   if (code.length !== 5) { setMsg($('#homeMsg'), 'Join codes are 5 characters.', true); return; }
+  askPermissions();
   unlockAudio();
   setBusy(true); setMsg($('#homeMsg'), 'Joining…');
   try {
@@ -84,6 +91,7 @@ async function join() {
     await net.join(code);
     me.id = net.id; me.name = name;
     net.toHost({ t: 'join', name });
+    if (perm.allOk) net.toHost({ t: 'ready', ok: true });
     enterLobby(code);
     lastHostMsg = Date.now();
     setInterval(() => {
@@ -100,7 +108,7 @@ function setBusy(b) { $('#hostBtn').disabled = b; $('#joinBtn').disabled = b; }
 /* ---------- lobby ---------- */
 
 function enterLobby(code) {
-  loadModel().catch(() => {}); // start the download now; Enable will wait for it
+  renderPerms();
   $('#codeOut').textContent = code;
   document.body.classList.toggle('is-host', !!net.isHost);
   show('lobby');
@@ -114,45 +122,33 @@ $('#shareBtn').addEventListener('click', async () => {
   } catch { /* cancelled */ }
 });
 
-$('#sensorBtn').addEventListener('click', async () => {
-  const btn = $('#sensorBtn'), status = $('#sensorStatus');
-  btn.disabled = true;
-  unlockAudio();
-  try {
-    await requestOrientationPermission();   // must come first: iOS needs the tap
-    setMsg(status, 'Starting camera…');
-    await startCamera();
-    startCompass();
-    setMsg(status, 'Loading the aiming model…');
-    await loadModel();
-    setMsg(status, 'Waiting for GPS…');
-    await startGPS(onPos);
-    keepAwake();
-    me.ready = true;
-    net.toHost({ t: 'ready', ok: true });
-    btn.hidden = true;
-    setMsg(status, 'Ready. Wave your phone in a figure 8 to calibrate the compass.');
-  } catch (e) {
-    btn.disabled = false;
-    setMsg(status, e.message || 'Could not start the camera.', true);
-  }
-});
+function askPermissions() {
+  startPermissions(video);
+}
 
-async function startCamera() {
-  if (video.srcObject) return;
-  if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser cannot open the camera.');
-  try {
-    video.srcObject = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: false,
-    });
-  } catch {
-    throw new Error('Camera permission was denied. Allow camera access, then try again.');
+$('#permRetry').addEventListener('click', () => { unlockAudio(); askPermissions(); });
+
+perm.onChange = () => {
+  renderPerms();
+  if (perm.allOk && !me.ready) {
+    me.ready = true;
+    keepAwake();
+    if (net?.id && me.id) net.toHost({ t: 'ready', ok: true });
   }
-  await video.play().catch(() => {});
+};
+
+const ICON = { idle: '○', wait: '…', ok: '✓', fail: '✕' };
+function renderPerms() {
+  $('#permList').innerHTML = CHECKS.map((k) => {
+    const s = perm.status[k];
+    return `<li class="perm ${s.state}"><span class="pi">${ICON[s.state]}</span><span class="pl">${perm.label(k)}</span>${s.note ? `<span class="pn">${esc(s.note)}</span>` : ''}</li>`;
+  }).join('');
+  $('#permRetry').hidden = !perm.anyFailed;
+  setMsg($('#permHint'), perm.allOk ? 'All set. Wave your phone in a figure 8 to calibrate the compass.' : '');
 }
 
 let lastPosSent = 0;
+sensors.onPos = onPos;
 function onPos(p) {
   const now = Date.now();
   if (now - lastPosSent < 1000) return;

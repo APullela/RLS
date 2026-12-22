@@ -1,6 +1,6 @@
 // Compass heading of the back camera, and GPS position.
 
-export const sensors = { heading: null, headingAt: 0, pos: null };
+export const sensors = { heading: null, headingAt: 0, pos: null, onPos: null };
 
 const RAD = Math.PI / 180;
 let sx = 0, sy = 0, hasHeading = false;
@@ -49,25 +49,32 @@ export function startCompass() {
   });
 }
 
-/** Starts GPS. Resolves on the first fix (or a slow start), rejects if permission is denied. */
-export function startGPS(onPos) {
+let watchId = null, refresh = null;
+
+/**
+ * Starts (or restarts, after a denial was fixed) GPS. Resolves on the first fix or a slow
+ * start; rejects if permission is denied. Every fix goes to sensors.onPos.
+ */
+export function startGPS() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) { reject(new Error('This browser has no GPS access.')); return; }
+    if (watchId != null) navigator.geolocation.clearWatch(watchId);
+    clearInterval(refresh);
     let settled = false;
     const settle = (fn, v) => { if (!settled) { settled = true; fn(v); } };
     const ok = (p) => {
       sensors.pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };
-      onPos?.(sensors.pos);
+      sensors.onPos?.(sensors.pos);
       settle(resolve);
     };
     const fail = (err) => {
-      if (err.code === 1) settle(reject, new Error('Location permission was denied. Allow it in your browser settings, then reload.'));
+      if (err.code === 1) settle(reject, new Error('denied'));
       else settle(resolve); // timeout or no signal yet: keep watching
     };
     const opts = { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 };
-    navigator.geolocation.watchPosition(ok, fail, opts);
+    watchId = navigator.geolocation.watchPosition(ok, fail, opts);
     // watchPosition only reports movement; a player standing still must still count as located.
-    setInterval(() => navigator.geolocation.getCurrentPosition(ok, () => {}, { ...opts, maximumAge: 2000, timeout: 8000 }), 4000);
+    refresh = setInterval(() => navigator.geolocation.getCurrentPosition(ok, () => {}, { ...opts, maximumAge: 2000, timeout: 8000 }), 4000);
   });
 }
 

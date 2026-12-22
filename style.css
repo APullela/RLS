@@ -284,3 +284,24 @@ body.is-host .host-only { display: flex; }
 #outOverlay { background: rgba(60, 0, 0, 0.45); pointer-events: none; justify-content: flex-start; padding-top: 30vh; }
 .hidden { display: none !important; }
 [hidden] { display: none !important; }
+
+/* permission checklist */
+.perms { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.perm {
+  display: grid; grid-template-columns: 24px 1fr; column-gap: 8px; align-items: center;
+  padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,0.03);
+}
+.perm .pi { font-weight: 800; text-align: center; color: var(--muted); }
+.perm .pl { font-weight: 600; }
+.perm .pn { grid-column: 2; font-size: 13px; color: var(--muted); }
+.perm.ok .pi { color: var(--ok); }
+.perm.wait .pi { color: var(--warn); animation: blink 1s infinite; }
+.perm.fail { border-color: rgba(255, 69, 58, 0.5); }
+.perm.fail .pi, .perm.fail .pn { color: #ff8a80; }
+@keyframes blink { 50% { opacity: 0.3; } }
+.warn {
+  border: 1px solid rgba(255, 214, 10, 0.5); background: rgba(255, 214, 10, 0.08);
+  border-radius: 12px; padding: 12px; font-size: 14px; color: #ffe680;
+}
+.warn strong { display: block; color: #fff; margin-bottom: 2px; }
+.center { text-align: center; }
