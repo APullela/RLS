@@ -16,13 +16,14 @@ export const STALE_MS = 12000;     // GPS fixes older than this are ignored
 /**
  * Weapons. dmg is per hit at close range; it falls off linearly from range[0] to range[1]
  * metres down to minDmg. spread widens (or narrows) the aim allowance in degrees.
+ * scope lists the zoom steps a tap on Scope goes through; sight picks the reticle.
  */
 export const WEAPONS = {
-  rifle:   { name: 'Rifle',   dmg: 14, minDmg: 7,  range: [35, 90],   mag: 24, reloadMs: 2200, fireMs: 190,  auto: true,  spread: 0,   head: 1.8, zoom: 1.6, blurb: 'Full-auto all-rounder' },
-  smg:     { name: 'SMG',     dmg: 9,  minDmg: 3,  range: [15, 45],   mag: 32, reloadMs: 1700, fireMs: 105,  auto: true,  spread: 4,   head: 1.6, zoom: 1,   blurb: 'Sprays fast, short range' },
-  shotgun: { name: 'Shotgun', dmg: 48, minDmg: 4,  range: [8, 30],    mag: 6,  reloadMs: 2800, fireMs: 850,  auto: false, spread: 10,  head: 1.4, zoom: 1,   blurb: 'Brutal up close, forgiving aim' },
-  sniper:  { name: 'Sniper',  dmg: 70, minDmg: 50, range: [150, 400], mag: 4,  reloadMs: 3200, fireMs: 1400, auto: false, spread: -4,  head: 2.0, zoom: 3,   blurb: 'Scope, one-shot headshots' },
-  pistol:  { name: 'Pistol',  dmg: 22, minDmg: 9,  range: [20, 60],   mag: 12, reloadMs: 1400, fireMs: 300,  auto: false, spread: 2,   head: 2.0, zoom: 1,   blurb: 'Quick reload, steady' },
+  rifle:   { name: 'Rifle',   dmg: 14, minDmg: 7,  range: [35, 90],   mag: 24, reloadMs: 2200, fireMs: 190,  auto: true,  spread: 0,   head: 1.8, scope: [2], sight: 'acog', blurb: 'Full-auto all-rounder, 2× sight' },
+  smg:     { name: 'SMG',     dmg: 9,  minDmg: 3,  range: [15, 45],   mag: 32, reloadMs: 1700, fireMs: 105,  auto: true,  spread: 4,   head: 1.6, scope: [], blurb: 'Sprays fast, short range' },
+  shotgun: { name: 'Shotgun', dmg: 48, minDmg: 4,  range: [8, 30],    mag: 6,  reloadMs: 2800, fireMs: 850,  auto: false, spread: 10,  head: 1.4, scope: [], blurb: 'Brutal up close, forgiving aim' },
+  sniper:  { name: 'Sniper',  dmg: 70, minDmg: 50, range: [150, 400], mag: 4,  reloadMs: 3200, fireMs: 1400, auto: false, spread: -4,  head: 2.0, scope: [4, 8], sight: 'sniper', blurb: '4× and 8× scope, one-shot headshots' },
+  pistol:  { name: 'Pistol',  dmg: 22, minDmg: 9,  range: [20, 60],   mag: 12, reloadMs: 1400, fireMs: 300,  auto: false, spread: 2,   head: 2.0, scope: [], blurb: 'Quick reload, steady' },
 };
 export const WEAPON_IDS = Object.keys(WEAPONS);
 export const DEFAULT_WEAPON = 'rifle';

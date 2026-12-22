@@ -18,6 +18,8 @@ const me = {
 };
 let net = null;
 let view = null;            // latest public state from the host
+let zoom = 1;               // the scope setting: how much bigger things look than without it
+let digital = 1;            // the part of it done by enlarging the picture
 let ref = null;             // host only: the referee
 let lastHostMsg = 0;        // players only: when the host was last heard from
 let clockOffset = 0;        // host clock minus ours
@@ -81,6 +83,7 @@ const gunLevel = (p) => Math.min((p?.level || 0) + 1, GUN_ORDER.length);
 function show(id) {
   document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
   document.body.dataset.screen = id;
+  if (id !== 'game' && zoom > 1) setZoom(1); // never leave the camera zoomed in behind a menu
 }
 
 function setMsg(el, text, bad = false) {
@@ -108,8 +111,8 @@ setTimeout(() => {
 }, 60);
 
 const TAGS = {
-  rifle: ['All-rounder', 'Auto'], smg: ['Close range', 'Auto'], shotgun: ['Up close', 'Huge hits'],
-  sniper: ['Long range', '3× scope'], pistol: ['Precise', 'Fast reload'],
+  rifle: ['Auto', '2× sight'], smg: ['Close range', 'Auto'], shotgun: ['Up close', 'Huge hits'],
+  sniper: ['Long range', '4× / 8× scope'], pistol: ['Precise', 'Fast reload'],
 };
 $('#arsenal').innerHTML = WEAPON_IDS.map((id) => {
   const w = WEAPONS[id];
@@ -546,7 +549,6 @@ const fireBtn = $('#fireBtn');
 let trigger = false;
 let lastFire = 0, swapUntil = 0;
 let lock = { person: false, hue: null, head: false, t: 0 };
-let zoom = 1;
 
 fireBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -598,7 +600,7 @@ async function fire() {
   // Fast weapons use the continuous lock check; slow ones look again to be sure.
   let r = lock;
   if (now - lock.t > 350) {
-    try { r = await analyzeFrame(video, zoom); } catch { r = { person: false, hue: null, head: false }; }
+    try { r = await analyzeFrame(video, digital); } catch { r = { person: false, hue: null, head: false }; }
   }
   net.toHost({ t: 'shot', heading, pitch: sensors.pitch, person: r.person, hue: r.hue, head: r.head });
   if (kit.ammo <= 0) setTimeout(reload, 250);
@@ -706,15 +708,63 @@ function showIncoming(msg) {
   nadeWarnTimer = setTimeout(() => { $('#nadeWarn').hidden = true; incoming = null; }, msg.fuse);
 }
 
-$('#zoomBtn').addEventListener('click', () => setZoom(zoom > 1 ? 1 : myWeapon().zoom));
+/* ---------- scopes ----------
+   A scope zooms the camera itself where the phone allows it: iPhones and many Android phones
+   report a zoom range, and real zoom keeps a far-off player sharp enough for the aiming model
+   to find. Whatever the camera can't do is made up by enlarging the picture. */
+const camZoom = { on: 1, seq: 0 };            // what the camera is set to
+const shownZoom = () => camZoom.on * digital;  // what is on screen right now
+
+$('#zoomBtn').addEventListener('click', () => {
+  // Each tap steps up through the gun's settings, then back out.
+  const steps = myWeapon().scope || [];
+  const i = steps.indexOf(zoom);
+  setZoom(i < 0 ? steps[0] || 1 : steps[i + 1] || 1);
+});
+
 function setZoom(z) {
+  if (z === zoom) return;
   zoom = z;
-  document.body.style.setProperty('--zoom', z);
-  document.body.classList.toggle('zoomed', z > 1);
-  document.body.classList.toggle('scoped', z >= 2.5);
+  document.body.classList.toggle('scoped', z > 1);
+  $('#scope').dataset.sight = z > 1 ? myWeapon().sight || 'sniper' : '';
+  $('#scopeMag').textContent = `${z}×`;
   $('#zoomBtn').classList.toggle('on', z > 1);
   $('#zoomBtn').textContent = z > 1 ? `${z}×` : 'Scope';
   sfx.zoom();
+  // Answer the tap at once with the picture, then hand over to the camera when its zoom lands.
+  setDigital(Math.max(1, z / camZoom.on), true);
+  zoomCamera(z);
+}
+
+async function zoomCamera(z) {
+  const seq = ++camZoom.seq;
+  const track = video.srcObject?.getVideoTracks?.()[0];
+  const range = track?.getCapabilities?.().zoom;
+  if (!range || !(range.max > 1)) return;
+  const want = Math.min(range.max, Math.max(range.min || 1, z));
+  try { await track.applyConstraints({ advanced: [{ zoom: want }] }); } catch { return; }
+  const got = track.getSettings?.().zoom;
+  await videoFrames(2); // frames taken before the change may still be on their way
+  if (seq !== camZoom.seq) return;
+  camZoom.on = Number.isFinite(got) && got > 0 ? got : want;
+  setDigital(Math.max(1, zoom / camZoom.on), false);
+}
+
+function setDigital(d, animate) {
+  digital = d;
+  const cam = $('#cam');
+  cam.classList.toggle('snap', !animate); // swapping camera zoom for picture zoom must not show
+  document.body.style.setProperty('--zoom', d);
+  if (!animate) requestAnimationFrame(() => requestAnimationFrame(() => cam.classList.remove('snap')));
+}
+
+function videoFrames(n) {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 500); // a stalled stream must not hold the scope up
+    if (!video.requestVideoFrameCallback) { setTimeout(resolve, 70 * n); return; }
+    const step = () => (--n <= 0 ? resolve() : video.requestVideoFrameCallback(step));
+    video.requestVideoFrameCallback(step);
+  });
 }
 
 /**
@@ -750,7 +800,7 @@ async function runLockLoop() {
   lockLoop = true;
   while (document.body.dataset.screen === 'game') {
     try {
-      const r = await analyzeFrame(video, zoom);
+      const r = await analyzeFrame(video, digital);
       const was = lock.person;
       lock = { ...r, t: Date.now() };
       // a light tick when someone comes into the crosshair, so you can aim by feel
@@ -806,7 +856,7 @@ let myTags = [];
 function snapFrame() {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) { camShotInfo = null; return; }
-  const s = Math.max(innerWidth / vw, innerHeight / vh) * (zoom || 1); // screen pixels per video pixel
+  const s = Math.max(innerWidth / vw, innerHeight / vh) * digital; // screen pixels per video pixel
   let w = Math.min(innerWidth * 0.8, innerHeight * 0.64) / s;
   let h = (w * CAM_H) / CAM_W;
   if (h > vh) { h = vh; w = (h * CAM_W) / CAM_H; }
@@ -1234,7 +1284,7 @@ function focalPx() {
   const W = innerWidth, H = innerHeight;
   const vw = video.videoWidth || 3, vh = video.videoHeight || 4;
   const f = Math.max(vw, vh) / 2 / Math.tan((CAMERA_FOV / 2) * (Math.PI / 180));
-  return f * Math.max(W / vw, H / vh) * (zoom || 1); // the picture covers the screen, so it is scaled up
+  return f * Math.max(W / vw, H / vh) * shownZoom(); // the picture covers the screen, so it is scaled up
 }
 function drawDrones(h) {
   const box = $('#drones');
@@ -1481,13 +1531,13 @@ function renderGame() {
     wg.dataset.w = m.weapon;
     wg.innerHTML = weaponSvg(m.weapon);
     $('#weaponName').textContent = w.name;
+    if (zoom > 1) setZoom(1); // a new gun has its own scope settings
   }
   $('#crosshair').dataset.w = m.weapon;
   const other = swapTarget();
   $('#swapHint').hidden = !other;
   if (other) $('#swapHint').textContent = `⇄ ${WEAPONS[other].name}`;
-  $('#zoomBtn').hidden = w.zoom <= 1;
-  if (w.zoom <= 1 && zoom > 1) setZoom(1);
+  $('#zoomBtn').hidden = !w.scope.length;
 
   const teams = view.settings.teams === 2;
   $('#pingBtn').hidden = !(teams && m.alive && (view.phase === 'playing' || view.phase === 'scatter'));

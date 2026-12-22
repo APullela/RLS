@@ -192,7 +192,31 @@
 
   <!-- ============ Game ============ -->
   <section id="game" class="screen">
-    <div id="scope"></div>
+    <div id="scope" aria-hidden="true">
+      <svg width="0" height="0" style="position:absolute"><defs>
+        <radialGradient id="lensShade"><stop offset="0.72" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.5"/></radialGradient>
+      </defs></svg>
+      <!-- 2x combat sight: red chevron with bullet-drop marks -->
+      <svg class="sight acog" viewBox="-50 -50 100 100">
+        <path class="mask" fill-rule="evenodd" d="M-700-700H700V700H-700Z M0-41A41 41 0 1 1 0 41A41 41 0 1 1 0-41Z"/>
+        <circle class="glass" r="41"/>
+        <circle class="rim" r="41.8"/>
+        <path class="post" d="M0 4.2V16"/>
+        <path class="drop" d="M-2.6 8H2.6M-2 11H2M-1.4 14H1.4"/>
+        <path class="chev" d="M-3.6 3.6L0 0L3.6 3.6"/>
+      </svg>
+      <!-- sniper scope: duplex crosshair with mil dots -->
+      <svg class="sight sniper" viewBox="-50 -50 100 100">
+        <path class="mask" fill-rule="evenodd" d="M-700-700H700V700H-700Z M0-45A45 45 0 1 1 0 45A45 45 0 1 1 0-45Z"/>
+        <circle class="glass" r="45"/>
+        <circle class="rim" r="45.8"/>
+        <path class="thick" d="M-45 0H-13M13 0H45M0 13V45M0-45V-13"/>
+        <path class="thin" d="M-13 0H13M0-13V13"/>
+        <g class="dots"><circle cx="-10" r="0.55"/><circle cx="-6.5" r="0.55"/><circle cx="-3.3" r="0.55"/><circle cx="3.3" r="0.55"/><circle cx="6.5" r="0.55"/><circle cx="10" r="0.55"/><circle cy="-10" r="0.55"/><circle cy="-6.5" r="0.55"/><circle cy="-3.3" r="0.55"/><circle cy="3.3" r="0.55"/><circle cy="6.5" r="0.55"/><circle cy="10" r="0.55"/></g>
+        <circle class="aimdot" r="0.7"/>
+        <text id="scopeMag" class="mag" x="12" y="36">4×</text>
+      </svg>
+    </div>
     <div id="vignette"></div>
     <div id="zoneEdge"></div>
     <div id="hurtFlash"></div>

@@ -42,7 +42,8 @@ button, input, select { font: inherit; color: inherit; }
   transform-origin: 50% 50%; transition: transform 0.18s ease-out;
 }
 body[data-screen="home"] #camWrap { visibility: hidden; }
-body.zoomed #cam { transform: scale(var(--zoom, 1)); }
+#cam { transform: scale(var(--zoom, 1)); }
+#cam.snap { transition: none; }
 body.shake #camWrap { animation: shake 0.12s; }
 @keyframes shake { 30% { transform: translate(3px, -2px); } 60% { transform: translate(-2px, 2px); } }
 
@@ -744,11 +745,26 @@ body.scoped #visor { display: none; }
 #zoneEdge.on { opacity: 1; }
 #muzzle { position: absolute; left: 50%; bottom: 0; width: 360px; height: 360px; margin-left: -180px; transform: translateY(50%); background: radial-gradient(circle, rgba(255, 220, 140, 0.55), transparent 60%); opacity: 0; }
 #muzzle.on { animation: fade 0.12s ease-out; }
-#scope { position: absolute; inset: 0; display: none; background: radial-gradient(circle at center, transparent min(36vw, 36vh), rgba(0,0,0,0.92) calc(min(36vw, 36vh) + 2px)); }
-#scope::before, #scope::after { content: ""; position: absolute; background: rgba(0,0,0,0.85); }
-#scope::before { left: 50%; top: 0; bottom: 0; width: 1px; }
-#scope::after { top: 50%; left: 0; right: 0; height: 1px; }
-body.scoped #scope { display: block; }
+/* Scopes: the sight takes over from the crosshair; a person in it lights the reticle like the crosshair would. */
+#scope { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.15s ease-out; }
+#scope .sight { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; display: none; }
+#scope[data-sight="acog"] .acog, #scope[data-sight="sniper"] .sniper { display: block; }
+body.scoped #scope { opacity: 1; }
+body.scoped #crosshair { opacity: 0; }
+#scope .mask { fill: #030405; }
+#scope .glass { fill: url(#lensShade); }
+#scope .rim { fill: none; stroke: #000; stroke-width: 2.4; }
+#scope .acog .post, #scope .acog .drop { stroke: #0b0c0e; stroke-width: 0.55; stroke-linecap: round; }
+#scope .chev { fill: none; stroke: var(--accent); stroke-width: 0.95; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 1.2px rgba(255, 69, 58, 0.9)); }
+#scope .thick { stroke: #000; stroke-width: 1.5; }
+#scope .thin { stroke: #000; stroke-width: 0.22; }
+#scope .dots circle { fill: #000; }
+#scope .aimdot { fill: var(--accent); }
+#scope .mag { fill: rgba(255, 255, 255, 0.72); font: 700 3.4px var(--mono); letter-spacing: 0.1em; }
+#game:has(#crosshair.locked) #scope .chev { stroke: #fff; filter: drop-shadow(0 0 1.6px var(--accent)); }
+#game:has(#crosshair.locked) #scope .aimdot { r: 1.3; fill: #fff; filter: drop-shadow(0 0 1px var(--accent)); }
+#game:has(#crosshair.locked.friendly) #scope .chev { stroke: var(--ok); }
+#game:has(#crosshair.locked.friendly) #scope .aimdot { fill: var(--ok); }
 
 .overlay {
   position: absolute; inset: 0;
