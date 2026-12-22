@@ -6,6 +6,7 @@ import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint } from 
 import { Net, LocalNet, cleanCode } from './net.js';
 import { sfx, unlockAudio, audio, setSound } from './sound.js';
 import { paintIcons, weaponSvg, icon, topoDataUrl } from './art.js';
+import { drawCard, shareBlob } from './card.js';
 
 const $ = (s) => document.querySelector(s);
 const video = $('#cam');
@@ -301,7 +302,7 @@ $('#shareBtn').addEventListener('click', async () => {
   const url = `${location.origin}${location.pathname}?code=${net.code}`;
   try {
     if (navigator.share) await navigator.share({ title: 'Camera Tag', text: `Join my Camera Tag game: ${net.code}`, url });
-    else { await navigator.clipboard.writeText(url); $('#shareBtn').innerHTML = `${icon('check')}Link copied`; }
+    else { await navigator.clipboard.writeText(url); $('#shareBtn').innerHTML = iconLabel('check', "Link copied"); }
   } catch { /* cancelled */ }
 });
 
@@ -758,6 +759,7 @@ function showCam(fig, img, caption) {
 
 function clearKillCams() {
   myTags = [];
+  card = null;
   for (const id of ['#deadCam', '#finalCam']) { $(id).hidden = true; $(id).querySelector('img').removeAttribute('src'); }
   $('#deadOverlay').classList.remove('has-cam');
 }
@@ -769,6 +771,40 @@ $('#myTags').addEventListener('click', (e) => {
   $('#lightbox').classList.remove('hidden');
 });
 $('#lightbox').addEventListener('click', () => $('#lightbox').classList.add('hidden'));
+
+/* ================= share card ================= */
+// Drawn as soon as the results are up, so a tap can open the share sheet at once:
+// Safari refuses navigator.share() if the tap was too long ago.
+let card = null;
+
+function prepareCard(spec) {
+  spec.footer = location.host || 'Camera Tag';
+  const key = JSON.stringify({ ...spec, photo: spec.photo ? spec.photo.length + spec.photo.slice(-40) : null });
+  if (card?.key === key) return;
+  const job = { key, blob: null, ready: null };
+  job.ready = drawCard(spec).then((b) => { job.blob = b; return b; }).catch(() => null);
+  card = job;
+}
+
+$('#shareResBtn').addEventListener('click', async () => {
+  const btn = $('#shareResBtn');
+  if (!card || btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const blob = card.blob || (await card.ready);
+    if (!blob) throw new Error('no picture');
+    const r = await shareBlob(blob, 'Camera Tag');
+    if (r === 'saved') {
+      btn.innerHTML = iconLabel('check', "Picture saved");
+      setTimeout(() => { btn.innerHTML = iconLabel('share', "Share result"); }, 2500);
+    }
+  } catch {
+    btn.innerHTML = iconLabel('share', "Couldn't share");
+    setTimeout(() => { btn.innerHTML = iconLabel('share', "Share result"); }, 2500);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 /* ================= HUD ================= */
 
@@ -1279,9 +1315,17 @@ function renderPracticeResults() {
   const tile = (title, ic, value) => `<div class="award"><i>${icon(ic)}</i><div><b>${title}</b><span>${value}</span></div></div>`;
   $('#awards').innerHTML = tile('Accuracy', 'crosshair', `${acc}%`) + tile('Hits', 'target', `${st.hits} of ${st.shots}`);
   $('#results').innerHTML = '';
+  prepareCard({
+    kicker: 'Camera Tag · Drone hunt', title: $('#winnerText').textContent, gold: isNew,
+    sub: isNew ? 'New personal best' : `Personal best: ${Math.max(prevBest, st.kills)}`,
+    rows: [{ name: 'Accuracy', cells: [`${acc}%`] }, { name: 'Hits', cells: [`${st.hits} of ${st.shots}`] }],
+  });
   $('#againBtn').hidden = false;
   $('#waitHost').hidden = true;
 }
+
+/** Button content: an icon (sized by its [data-icon] wrapper) and a label. */
+const iconLabel = (name, text) => `<i data-icon="${name}">${icon(name)}</i>${esc(text)}`;
 
 /** Rounds won this session, shown once a player has won at least one. */
 const winsBadge = (p) => (p.wins ? `<em class="wins" title="Rounds won">${icon('trophy')}${p.wins}</em>` : '');
@@ -1318,6 +1362,23 @@ function renderResults() {
   $('#results').innerHTML = `<tr><th>#</th><th>Player</th><th>K</th><th>D</th><th>Dmg</th><th>Acc</th><th>HS</th></tr>` +
     ranked.map((p, i) => `<tr class="${p.id === me.id ? 'me' : ''}"><td>${i + 1}</td><td><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${esc(p.name)}${winsBadge(p)}</td>
       <td>${p.stats.kills}</td><td>${p.stats.deaths}</td><td>${p.stats.dmg}</td><td>${acc(p)}%</td><td>${p.stats.heads}</td></tr>`).join('');
+
+  const gun = view.settings.mode === 'gun';
+  const wt = view.winnerTeam;
+  const squad = teams && wt != null ? players.filter((p) => p.team === wt) : [];
+  prepareCard({
+    kicker: `Camera Tag · ${MODES[view.settings.mode].name}${teams ? ' · teams' : ''}`,
+    title: teams ? (wt == null ? 'Draw' : `Team ${TEAMS[wt].name} wins`) : w ? `${w.name} wins` : 'Draw',
+    sub: teams ? squad.map((p) => p.name).join(' · ') : w ? stat(w) : '',
+    gold: teams ? wt != null : !!w,
+    photo: $('#finalCam').hidden ? null : $('#finalCam img').getAttribute('src'),
+    caption: $('#finalCam figcaption').textContent,
+    head: gun ? ['Player', 'Lv', 'K', 'D'] : ['Player', 'K', 'D', 'Dmg'],
+    rows: ranked.map((p, i) => ({
+      rank: i + 1, name: p.name, color: COLORS[p.color].hex, me: p.id === me.id,
+      cells: gun ? [gunLevel(p), p.stats.kills, p.stats.deaths] : [p.stats.kills, p.stats.deaths, p.stats.dmg],
+    })),
+  });
 
   const best = (score, min = 1) => {
     const top = [...players].sort((a, b) => score(b) - score(a))[0];
@@ -1444,7 +1505,10 @@ function onServerMsg(msg) {
       if (msg.dist < 25) { vibrate(150); document.body.classList.remove('shake'); void document.body.offsetWidth; document.body.classList.add('shake'); }
       break;
     case 'photo': {
-      if (msg.final) showCam($('#finalCam'), msg.img, `Final shot · ${msg.by} → ${msg.victim} · ${msg.weapon} · ${msg.dist} m`);
+      if (msg.final) {
+        showCam($('#finalCam'), msg.img, `Final shot · ${msg.by} → ${msg.victim} · ${msg.weapon} · ${msg.dist} m`);
+        if (view?.phase === 'over') renderResults(); // puts the photo on the share card
+      }
       else if (msg.victimId === me.id && !mine()?.alive) {
         showCam($('#deadCam'), msg.img, `Caught on ${msg.by}'s camera · ${msg.dist} m`);
         $('#deadOverlay').classList.add('has-cam');
