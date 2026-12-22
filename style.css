@@ -628,6 +628,8 @@ body.scoped #pingBtn { display: none; }
 #tapeMarks b.wanted small { color: #ffc2bd; }
 #targetId em.bounty { color: var(--accent); }
 #wantedText { color: var(--accent); font-weight: 800; letter-spacing: 0.08em; animation: pulse 1.2s ease-in-out infinite; }
+#wantedText.seen { animation: seenflash 0.5s ease-out 3; }
+@keyframes seenflash { from { color: #fff; text-shadow: 0 0 10px var(--accent); } }
 
 #zoneMsg {
   position: absolute; left: 50%; top: calc(50% + 96px); transform: translateX(-50%);

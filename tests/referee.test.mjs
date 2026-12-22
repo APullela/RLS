@@ -766,6 +766,7 @@ const north = { heading: 0, person: true, hue: null };
   assert.equal(w.bearing, 270, 'H is west of B');
   assert.equal(w.dist, 30);
   assert.equal(wanteds('H').length, 0, 'never shown to themselves');
+  assert.equal(g.last('H', 'revealed').seen, 1, 'but told they were seen, and by how many');
   assert.equal(wanteds('A').length, 0, 'not to the dead');
   g.advance(3000);
   assert.equal(wanteds('B').length, 1, 'every 10 s, not every tick');

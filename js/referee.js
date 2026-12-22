@@ -936,12 +936,15 @@ export class Referee {
   reveal(p, now) {
     if (!p.pos || now - p.pos.t > STALE_MS) return;
     p.wantedAt = now;
+    let seen = 0;
     for (const q of this.list()) {
       if (!this.foes(q, p) || !q.alive || !q.connected || !q.pos || now - q.pos.t > STALE_MS) continue;
       const b = (Math.round(bearing(q.pos, p.pos) / 15) * 15) % 360;
       const dist = Math.max(10, Math.round(distance(q.pos, p.pos) / 10) * 10);
       this.send(q.id, { t: 'wanted', id: p.id, name: p.name, color: p.color, bearing: b, dist, ms: WANTED_MS });
+      seen++;
     }
+    if (seen) this.send(p.id, { t: 'revealed', seen }); // so the wanted player knows to move
   }
 
   /** Earned scan: directions and distances to the nearest enemies. */

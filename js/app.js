@@ -1267,6 +1267,7 @@ function droneBoom(id) {
 }
 
 let scanData = null;
+let lastMarks = '';
 let lastBeat = 0, lastCompassNag = 0;
 let lastCountdown = null;
 
@@ -1338,7 +1339,7 @@ function hudFrame() {
     zoneInfo = { r, d, b };
     if (view.phase === 'playing' || view.phase === 'scatter') place(b, 'zone', 'zone');
   }
-  $('#tapeMarks').innerHTML = marks;
+  if (marks !== lastMarks) { $('#tapeMarks').innerHTML = marks; lastMarks = marks; } // most frames nothing moved
   drawRadar(now, h, zoneInfo, hillInfo);
   drawDrones(h);
 
@@ -1817,6 +1818,14 @@ function onServerMsg(msg) {
     case 'medals':
       showMedals(msg.list, msg);
       break;
+    case 'revealed': { // I'm wanted, and my foes were just shown roughly where I am
+      const el = $('#wantedText');
+      el.textContent = `WANTED · seen by ${msg.seen}`;
+      el.classList.remove('seen'); void el.offsetWidth; el.classList.add('seen');
+      sfx.wanted(); vibrate([30, 50, 30]);
+      clearTimeout(el._t); el._t = setTimeout(() => { el.textContent = 'WANTED'; el.classList.remove('seen'); }, 2500);
+      break;
+    }
     case 'scan':
       if (!scanData || scanData.until !== msg.until) sfx.scan();
       scanData = { targets: msg.targets, until: msg.until };
