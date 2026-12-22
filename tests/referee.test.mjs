@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Referee } from '../js/referee.js';
-import { WEAPONS, COLORS, GRENADE, DROP, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS } from '../js/rules.js';
+import { WEAPONS, COLORS, GRENADE, DROP, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS, PROTECT_MS, GUN_ORDER } from '../js/rules.js';
 const COLORS_HUE = (i) => COLORS[i].hue;
 
 // ~1e-4 deg lat = 11.1 m
@@ -277,7 +277,11 @@ const north = { heading: 0, person: true, hue: null };
 {
   const g = setup({ weapons: { H: 'sniper' } });
   g.ref.handle('H', { t: 'start' }); g.advance(20000);
+  // Pin the random spot (bearing 90°, 7.5 m from the players' midpoint), so nobody is close enough to claim it at once
+  const random = Math.random;
+  Math.random = () => 0.25;
   g.advance(DROP.firstMs);
+  Math.random = random;
   assert.equal(g.ref.drops.length, 1, 'a crate appears');
   assert.equal(g.last('A', 'announce').text, 'Supply drop!');
   const crate = g.ref.drops[0];
@@ -315,6 +319,78 @@ const north = { heading: 0, person: true, hue: null };
   assert.equal(out.filter((m) => m.t === 'shot').at(-1).hit, false);
   t += 60000; ref.tick();
   assert.equal(ref.phase, 'playing', 'practice keeps going');
+}
+
+// Gun game: each kill swaps the weapon, only a pistol kill on the last level wins, own weapons come back after
+{
+  const g = setup({ mode: 'gun', weapons: { H: 'sniper', A: 'smg' } });
+  g.ref.handle('H', { t: 'settings', drops: 0 }); // no armour from crates muddying the kills
+  g.ref.handle('H', { t: 'start' });
+  assert.equal(g.p('H').weapon, GUN_ORDER[0], 'everyone starts on the first weapon');
+  assert.equal(g.p('A').weapon, GUN_ORDER[0]);
+  g.advance(20000);
+  const killA = () => {
+    g.p('A').hp = 1;
+    const before = g.p('H').weapon;
+    g.ref.handle('H', { t: 'shot', ...north });
+    assert.equal(g.last('H', 'shot').killed, true, `kill with the ${before}`);
+    g.advance(RESPAWN_MS);
+    assert.equal(g.p('A').alive, true, 'victim respawns');
+    g.advance(PROTECT_MS + 100);
+  };
+  killA();
+  assert.equal(g.p('H').weapon, 'smg');
+  assert.equal(g.p('H').level, 1);
+  assert.equal(g.p('H').ammo, WEAPONS.smg.mag, 'fresh magazine for the new weapon');
+  assert.equal(g.last('H', 'kit').mag, WEAPONS.smg.mag);
+  assert.match(g.last('H', 'announce').text, /SMG/);
+  assert.equal(g.ref.publicState().players.find((q) => q.id === 'H').level, 1, 'level is public');
+  killA(); killA(); killA();
+  assert.equal(g.p('H').weapon, 'pistol');
+  assert.match(g.last('H', 'announce').text, /final/);
+  // A grenade kill on the last level does not win
+  g.p('A').hp = 1;
+  g.ref.handle('H', { t: 'grenade', heading: 0, dist: 30 });
+  g.advance(GRENADE.fuseMs + 300);
+  assert.equal(g.p('A').alive, false, 'grenade killed A');
+  assert.equal(g.ref.phase, 'playing', 'only a pistol kill wins');
+  assert.equal(g.p('H').weapon, 'pistol');
+  g.advance(RESPAWN_MS); g.advance(PROTECT_MS + 100);
+  g.p('A').hp = 1;
+  g.ref.handle('H', { t: 'shot', ...north });
+  g.ref.tick();
+  assert.equal(g.ref.phase, 'over');
+  assert.equal(g.ref.winner, 'H');
+  g.ref.handle('H', { t: 'again' });
+  assert.equal(g.p('H').weapon, 'sniper', 'own weapon back in the lobby');
+  assert.equal(g.p('A').weapon, 'smg');
+  assert.equal(g.p('H').level, 0);
+}
+
+// Gun game: on time, the highest level wins; with teams, a final kill wins it for the team
+{
+  const g = setup({ mode: 'gun' });
+  g.ref.handle('H', { t: 'settings', drops: 0 });
+  g.ref.handle('H', { t: 'start' }); g.advance(20000);
+  g.p('A').hp = 1;
+  g.ref.handle('H', { t: 'shot', ...north });
+  assert.equal(g.p('H').level, 1);
+  g.advance(10 * 60000);
+  assert.equal(g.ref.phase, 'over');
+  assert.equal(g.ref.winner, 'H', 'highest level wins when time runs out');
+
+  const t = setup({ mode: 'gun', players: ['H', 'A', 'B', 'C'] });
+  t.ref.handle('H', { t: 'settings', teams: 2 });
+  t.ref.handle('H', { t: 'start' }); t.advance(20000);
+  const hTeam = t.p('H').team;
+  assert.notEqual(t.p('A').team, hTeam, 'A is an enemy');
+  t.p('H').level = GUN_ORDER.length - 1;
+  t.p('H').weapon = 'pistol';
+  t.p('A').hp = 1;
+  t.ref.handle('H', { t: 'shot', ...north });
+  t.ref.tick();
+  assert.equal(t.ref.phase, 'over');
+  assert.equal(t.ref.winnerTeam, hTeam);
 }
 
 console.log('all referee tests passed');

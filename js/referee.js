@@ -3,7 +3,7 @@
 
 import {
   COLORS, MAX_PLAYERS, WEAPONS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, HEAL_HP,
-  RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP,
+  RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER,
   resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor, destination, grenadeDamage,
 } from './rules.js';
 
@@ -56,6 +56,10 @@ export class Referee {
   feed(text) { this.broadcast({ t: 'feed', text }); }
   announce(id, text, kind = 'info') { this.send(id, { t: 'announce', text, kind }); }
   get teams() { return this.settings.teams === 2; }
+  get gunGame() { return this.settings.mode === 'gun'; }
+  get respawns() { return this.settings.mode === 'dm' || this.gunGame; }
+  /** Gun game: the player who has scored the final kill, if anyone. */
+  gunWinner(ps) { return this.gunGame ? ps.find((p) => p.level >= GUN_ORDER.length) : null; }
   foes(a, b) { return a.id !== b.id && (!this.teams || a.team !== b.team); }
 
   /** The team with fewer players (ties go to Alpha). */
@@ -106,7 +110,7 @@ export class Referee {
         id: p.id, name: p.name, color: p.color, weapon: p.weapon, team: p.team,
         hp: p.hp, alive: p.alive, connected: p.connected, away: !p.connected && p.goneSince > 0, ready: p.ready,
         respawnAt: p.respawnAt, protectedUntil: p.protectedUntil, healing: p.healUntil > 0,
-        stats: p.stats, host: p.id === this.hostId,
+        stats: p.stats, host: p.id === this.hostId, level: p.level || 0,
       })),
     };
   }
@@ -146,6 +150,7 @@ export class Referee {
       case 'weapon':
         if (!p || this.phase !== 'lobby' || !WEAPONS[msg.weapon]) return;
         p.weapon = msg.weapon;
+        p.pick = msg.weapon;
         p.ammo = this.weapon(p).mag;
         this.push(); this.sendKit(p);
         return;
@@ -170,7 +175,11 @@ export class Referee {
         this.phase = 'lobby';
         this.winner = null; this.winnerTeam = null; this.zone = null; this.endsAt = 0; this.drops = [];
         for (const q of this.list()) if (!q.connected) this.players.delete(q.id);
-        this.list().forEach((q) => { this.freshLife(q); this.resetStats(q); this.sendKit(q); });
+        this.list().forEach((q) => {
+          if (q.pick) q.weapon = q.pick; // gun game swapped weapons: give back each player's own choice
+          q.level = 0;
+          this.freshLife(q); this.resetStats(q); this.sendKit(q);
+        });
         this.push();
         return;
       case 'team':
@@ -196,7 +205,7 @@ export class Referee {
     const color = COLORS.findIndex((_, i) => !used.has(i));
     const name = String(msg.name || 'Player').replace(/\s+/g, ' ').trim().slice(0, 16) || 'Player';
     const weapon = WEAPONS[msg.weapon] ? msg.weapon : DEFAULT_WEAPON;
-    const p = { id: from, token, name, color, weapon, team: this.smallerTeam(), connected: true, goneSince: 0, ready: false, lastSeen: now, lastShot: 0, pos: null };
+    const p = { id: from, token, name, color, weapon, pick: weapon, level: 0, team: this.smallerTeam(), connected: true, goneSince: 0, ready: false, lastSeen: now, lastShot: 0, pos: null };
     this.freshLife(p); this.resetStats(p);
     this.players.set(from, p);
     if (from !== this.hostId) this.feed(`${name} joined`);
@@ -221,7 +230,11 @@ export class Referee {
     const ps = this.list();
     if (ps.length < (this.practice ? 1 : 2) || ps.some((q) => !q.ready)) return;
     if (this.teams && new Set(ps.map((q) => q.team)).size < 2) return;
-    ps.forEach((q) => { this.freshLife(q); this.resetStats(q); this.sendKit(q); });
+    ps.forEach((q) => {
+      q.level = 0;
+      if (this.gunGame) q.weapon = GUN_ORDER[0];
+      this.freshLife(q); this.resetStats(q); this.sendKit(q);
+    });
     this.winner = null;
     this.winnerTeam = null;
     this.phase = 'scatter';
@@ -401,10 +414,33 @@ export class Referee {
       if (killer.streak >= 2 && s) this.announce(killer.id, s, 'streak');
       if (killer.streak === 3) killer.uavUntil = now + UAV_MS;
       this.feed(`${killer.name} ${head ? '⊕' : '→'} ${target.name} (${w.name})`);
+      if (this.gunGame) this.levelUp(killer, w);
     } else if (w?.name === 'Grenade') {
       this.feed(`${target.name} was caught by their own grenade`);
     }
-    if (this.settings.mode === 'dm') target.respawnAt = now + RESPAWN_MS;
+    if (this.respawns) target.respawnAt = now + RESPAWN_MS;
+  }
+
+  /** Gun game: a kill moves the killer to the next weapon. On the last one, only a kill with it wins. */
+  levelUp(p, w) {
+    const last = GUN_ORDER.length - 1;
+    if (p.level >= last) {
+      if (w?.name === WEAPONS[GUN_ORDER[last]].name) p.level = GUN_ORDER.length; // checkEnd ends the round
+      return;
+    }
+    p.level++;
+    p.weapon = GUN_ORDER[p.level];
+    p.ammo = this.weapon(p).mag;
+    p.reloadUntil = 0;
+    this.sendKit(p);
+    const name = this.weapon(p).name;
+    if (p.level === last) {
+      this.send(p.id, { t: 'announce', text: `${name}: final level`, kind: 'level', sub: `One ${name.toLowerCase()} kill wins it` });
+      this.feed(`${p.name} is on the ${name}: one kill from winning`);
+    } else {
+      this.send(p.id, { t: 'announce', text: `Level up: ${name}`, kind: 'level', sub: `Level ${p.level + 1} of ${GUN_ORDER.length}` });
+    }
+    this.dirty = true;
   }
 
   /** A player's connection is gone. Mid-game they get GRACE_MS to come back, unless they left on purpose. */
@@ -441,7 +477,15 @@ export class Referee {
     const connected = this.list().filter((p) => p.connected || p.goneSince);
     let over = false;
     if (this.teams) return this.checkTeamEnd(now, connected);
-    if (this.settings.mode === 'dm') {
+    if (this.gunGame) {
+      const champ = this.gunWinner(connected);
+      over = !!champ || now >= this.endsAt || connected.length <= 1;
+      if (over) {
+        const ranked = [...connected].sort((a, b) => b.level - a.level || b.stats.kills - a.stats.kills || a.stats.deaths - b.stats.deaths);
+        const tie = !champ && ranked[1] && ranked[1].level === ranked[0].level && ranked[1].stats.kills === ranked[0].stats.kills && ranked[1].stats.deaths === ranked[0].stats.deaths;
+        this.winner = champ ? champ.id : tie ? null : ranked[0]?.id ?? null;
+      }
+    } else if (this.settings.mode === 'dm') {
       over = now >= this.endsAt || connected.length <= 1;
       if (over) {
         const ranked = [...connected].sort((a, b) => b.stats.kills - a.stats.kills || a.stats.deaths - b.stats.deaths || b.stats.dmg - a.stats.dmg);
@@ -464,10 +508,15 @@ export class Referee {
     const sum = (team, f) => connected.filter((p) => p.team === team).reduce((a, p) => a + f(p), 0);
     const present = new Set(connected.map((p) => p.team));
     let over = false, winner = null;
-    if (this.settings.mode === 'dm') {
+    const champ = this.gunWinner(connected);
+    if (champ) {
+      over = true;
+      winner = champ.team;
+    } else if (this.respawns) {
       if (now >= this.endsAt || present.size < 2) {
         over = true;
-        const k = [sum(0, (p) => p.stats.kills), sum(1, (p) => p.stats.kills)];
+        const score = this.gunGame ? (p) => p.level : (p) => p.stats.kills;
+        const k = [sum(0, score), sum(1, score)];
         winner = present.size < 2 ? [...present][0] ?? null : k[0] === k[1] ? null : k[0] > k[1] ? 0 : 1;
       }
     } else {
@@ -517,7 +566,7 @@ export class Referee {
 
     if (this.phase === 'playing') {
       for (const p of this.list()) {
-        if (this.settings.mode === 'dm' && !p.alive && p.connected && p.respawnAt && now >= p.respawnAt) {
+        if (this.respawns && !p.alive && p.connected && p.respawnAt && now >= p.respawnAt) {
           this.freshLife(p);
           p.protectedUntil = now + PROTECT_MS;
           this.sendKit(p);

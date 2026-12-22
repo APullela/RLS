@@ -24,6 +24,7 @@ Tap **Practice solo** on the home screen to try every control on your own: anyon
 | Elimination | One life. Last player (or team) standing wins. |
 | Deathmatch | Respawn after 10 s with 5 s of protection. Most kills when time runs out wins. |
 | Battle royale | One life, and the play area (a GPS circle) shrinks. Standing outside it costs HP. |
+| Gun game | Respawns. Every kill swaps your weapon for the next: Rifle → SMG → Shotgun → Sniper → Pistol. The first kill with the pistol wins. |
 
 The host can also set starting HP, the time limit, the zone size, the spread-out time, **Alpha vs Bravo** teams (no friendly fire) and supply drops.
 

@@ -247,7 +247,7 @@ button.wide [data-icon] { color: var(--accent); }
 .arm .tagline { display: flex; gap: 6px; flex-wrap: wrap; }
 .arm .tagline i { font-style: normal; font: 600 11px var(--mono); color: #ffd7a1; background: rgba(255, 159, 10, 0.12); border-radius: 4px; padding: 2px 6px; }
 
-.modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .mode {
   padding: 12px 10px; border-radius: 6px; background: var(--card); border: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted);
@@ -382,6 +382,9 @@ body.practice .tk-main { align-items: center; }
 .seg.modes-seg button { flex-direction: column; gap: 4px; padding: 10px 4px; }
 .seg.modes-seg [data-icon] { width: 20px; height: 20px; }
 .mode-blurb { font-size: 13px; color: var(--muted); margin: 0; }
+.seg-mode { display: grid; grid-template-columns: 1fr 1fr; }
+.note { padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(255, 159, 10, 0.35); background: rgba(255, 159, 10, 0.08); color: #ffd9a0; font-size: 13px; }
+#scoreList .lv { font: 700 10px var(--mono); font-style: normal; color: #000; background: var(--accent2); border-radius: 3px; padding: 1px 4px; }
 
 .start-bar {
   position: sticky; bottom: 0; z-index: 2;

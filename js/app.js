@@ -1,4 +1,4 @@
-import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, GRENADES, GRENADE, distance, bearing, zoneRadius, nearestColor } from './rules.js';
+import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, GRENADES, GRENADE, GUN_ORDER, distance, bearing, zoneRadius, nearestColor } from './rules.js';
 import { Referee, SETTINGS, TIMEOUT_MS, TEAMS } from './referee.js';
 import { sensors, compassLabel } from './sensors.js';
 import { analyzeFrame } from './vision.js';
@@ -43,6 +43,8 @@ const mine = () => view?.players.find((p) => p.id === me.id);
 const myWeaponId = () => mine()?.weapon || me.weapon;
 const myWeapon = () => WEAPONS[myWeaponId()];
 const vibrate = (p) => navigator.vibrate?.(p);
+const respawnMode = () => view?.settings.mode === 'dm' || view?.settings.mode === 'gun';
+const gunLevel = (p) => Math.min((p?.level || 0) + 1, GUN_ORDER.length);
 
 /* ================= screens ================= */
 
@@ -357,7 +359,7 @@ function renderSettings() {
     !(k === 'minutes' && s.mode === 'elim') && !(k === 'zone' && s.mode !== 'br'));
   $('#settingsBox').innerHTML = keys.map((k) => {
     const [label, fmt] = SETTING_LABEL[k];
-    return `<div class="setting"><span>${label}</span><div class="seg">${SETTINGS[k].map((v) =>
+    return `<div class="setting"><span>${label}</span><div class="seg seg-${k}">${SETTINGS[k].map((v) =>
       `<button data-k="${k}" data-v="${v}" class="${s[k] === v ? 'on' : ''}" ${host ? '' : 'disabled'}>${fmt(v)}</button>`).join('')}</div></div>`;
   }).join('') + `<p class="mode-blurb">${MODES[s.mode].blurb}${host ? '' : ' The host picks the settings.'}</p>`;
 }
@@ -382,6 +384,7 @@ function renderLobby() {
 
   renderWeapons();
   renderSettings();
+  $('#loadoutNote').hidden = view.settings.mode !== 'gun';
 
   const pick = $('#colorPick');
   pick.innerHTML = '';
@@ -835,7 +838,8 @@ function hudFrame() {
       pill.classList.remove('hot');
     } else if (view.endsAt && view.phase === 'playing') {
       const s = Math.max(0, Math.round((view.endsAt - hostNow()) / 1000));
-      pill.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${view.settings.mode === 'br' ? ` · ${alive} left` : ''}`;
+      const extra = view.settings.mode === 'br' ? ` · ${alive} left` : view.settings.mode === 'gun' ? ` · LV ${gunLevel(mine())}/${GUN_ORDER.length}` : '';
+      pill.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${extra}`;
       pill.classList.toggle('hot', s <= 30);
     } else {
       pill.textContent = `${alive} left`;
@@ -905,14 +909,15 @@ function renderGame() {
     .map((p) => {
       const mate = teams && p.team === m.team;
       const status = p.away ? 'AWAY' : p.alive ? p.hp : p.connected ? 'DOWN' : 'LEFT';
-      return `<li class="${p.alive ? '' : 'dead'} ${mate ? 'mate' : ''}"${teams ? ` style="--tc:${TEAMS[p.team].hex}"` : ''}><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${mate ? '◆ ' : ''}${esc(p.name)} <b>${status}</b></li>`;
+      const lv = view.settings.mode === 'gun' ? `<i class="lv">L${gunLevel(p)}</i>` : '';
+      return `<li class="${p.alive ? '' : 'dead'} ${mate ? 'mate' : ''}"${teams ? ` style="--tc:${TEAMS[p.team].hex}"` : ''}><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${mate ? '◆ ' : ''}${esc(p.name)} ${lv}<b>${status}</b></li>`;
     })
     .join('');
 
   const over = view.phase === 'over';
   $('#deadOverlay').classList.toggle('hidden', m.alive || over);
   if (!m.alive && !over) {
-    const dm = view.settings.mode === 'dm';
+    const dm = respawnMode();
     $('#deadTitle').textContent = dm ? 'Down' : 'Eliminated';
     if (!dm) $('#deadNote').textContent = "You're spectating until the round ends.";
   }
@@ -951,7 +956,7 @@ function renderResults() {
   const iWon = teams ? view.winnerTeam != null && view.winnerTeam === mine()?.team : w?.id === me.id;
   $('#overOverlay').classList.toggle('won', iWon);
   const ranked = [...players].sort((a, b) =>
-    (b.id === view.winner) - (a.id === view.winner) || b.stats.kills - a.stats.kills || a.stats.deaths - b.stats.deaths || b.stats.dmg - a.stats.dmg);
+    (b.id === view.winner) - (a.id === view.winner) || (view.settings.mode === 'gun' ? (b.level || 0) - (a.level || 0) : 0) || b.stats.kills - a.stats.kills || a.stats.deaths - b.stats.deaths || b.stats.dmg - a.stats.dmg);
   $('#results').innerHTML = `<tr><th>#</th><th>Player</th><th>K</th><th>D</th><th>Dmg</th><th>Acc</th><th>HS</th></tr>` +
     ranked.map((p, i) => `<tr class="${p.id === me.id ? 'me' : ''}"><td>${i + 1}</td><td><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${esc(p.name)}</td>
       <td>${p.stats.kills}</td><td>${p.stats.deaths}</td><td>${p.stats.dmg}</td><td>${acc(p)}%</td><td>${p.stats.heads}</td></tr>`).join('');
@@ -1054,6 +1059,7 @@ function onServerMsg(msg) {
     case 'announce':
       if (msg.kind === 'streak') { sfx.streak(); banner(msg.text, 'streak'); }
       else if (msg.kind === 'drop') { sfx.drop(); banner(msg.text, 'drop', 'Follow the green marker on your compass', 2400); }
+      else if (msg.kind === 'level') { sfx.streak(); vibrate([40, 30, 40]); banner(msg.text, 'streak', msg.sub || '', 2200); }
       else if (msg.text === 'Fight!') { sfx.beep(true); banner('Fight!', 'big', '', 1200); vibrate(120); }
       else banner(msg.text, msg.kind === 'big' ? 'big' : '');
       break;

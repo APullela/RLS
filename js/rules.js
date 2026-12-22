@@ -39,7 +39,11 @@ export const MODES = {
   elim: { name: 'Elimination',  blurb: 'One life. Last player standing wins.' },
   dm:   { name: 'Deathmatch',   blurb: 'Respawn after 10 s. Most eliminations when time runs out wins.' },
   br:   { name: 'Battle royale', blurb: 'One life, and a GPS zone that shrinks. Outside it you lose HP.' },
+  gun:  { name: 'Gun game',      blurb: 'Respawns. Every kill swaps your weapon for the next one. The first kill with the pistol wins.' },
 };
+
+/** Gun game: everyone starts on the first weapon and moves along one per kill. */
+export const GUN_ORDER = ['rifle', 'smg', 'shotgun', 'sniper', 'pistol'];
 
 export const MEDKITS = 2;          // per life
 export const HEAL_MS = 3000;       // time to use a medkit
