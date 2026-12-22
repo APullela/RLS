@@ -49,6 +49,8 @@ export const PROTECT_MS = 5000;    // spawn protection after a respawn
 export const ZONE_DPS = 3;         // HP per second outside the zone
 export const UAV_MS = 15000;       // scan length earned by a 3-kill streak
 export const GRENADES = 1;         // per life
+export const ARMOR_MAX = 100;      // armour soaks half of each hit until it runs out
+export const DROP = { firstMs: 45000, everyMs: 90000, lastsMs: 120000, reach: 8, max: 2 };
 export const GRENADE = { fuseMs: 2500, radius: 9, dmg: 70, minDmg: 15, range: [8, 40], warn: 25 };
 
 const RAD = Math.PI / 180;

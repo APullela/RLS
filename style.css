@@ -246,7 +246,7 @@ body.is-host .host-only { display: block; }
   max-width: 32%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .hpwrap { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
-.hpbar { flex: 1; height: 12px; border-radius: 3px; background: rgba(255,255,255,0.16); overflow: hidden; position: relative; transform: skewX(-12deg); }
+.hpbar { height: 12px; border-radius: 3px; background: rgba(255,255,255,0.16); overflow: hidden; position: relative; transform: skewX(-12deg); }
 #hpFill, #hpGhost { position: absolute; inset: 0 auto 0 0; width: 100%; }
 #hpGhost { background: #fff; opacity: 0.6; transition: width 0.6s 0.25s; }
 #hpFill { background: linear-gradient(90deg, #22b14c, var(--ok)); transition: width 0.15s; }
@@ -520,3 +520,11 @@ body.aimtest #lobby { visibility: hidden; }
 #nadeWarn b { font-size: 28px; font-weight: 900; letter-spacing: 0.08em; }
 #nadeWarn small { font: 700 14px var(--mono); color: #fff; }
 #nadeArrow { font-size: 40px; line-height: 1; display: inline-block; transition: transform 0.1s; }
+
+/* armour and supply drops */
+.bars { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.armorbar { height: 5px; border-radius: 2px; background: rgba(255,255,255,0.08); overflow: hidden; transform: skewX(-12deg); opacity: 0; transition: opacity 0.3s; }
+.armorbar.on { opacity: 1; }
+#armorFill { height: 100%; width: 0; background: linear-gradient(90deg, #0a84ff, #64d2ff); transition: width 0.2s; }
+#tapeMarks b.drop { --c: #30d158; border-bottom-color: #30d158; }
+#banner.drop { color: var(--ok); }

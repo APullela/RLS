@@ -19,7 +19,7 @@ let view = null;            // latest public state from the host
 let ref = null;             // host only: the referee
 let lastHostMsg = 0;        // players only: when the host was last heard from
 let clockOffset = 0;        // host clock minus ours
-const kit = { ammo: WEAPONS[me.weapon].mag, mag: WEAPONS[me.weapon].mag, reloadUntil: 0, reloadMs: 0, medkits: MEDKITS, grenades: GRENADES, healUntil: 0 };
+const kit = { ammo: WEAPONS[me.weapon].mag, mag: WEAPONS[me.weapon].mag, reloadUntil: 0, reloadMs: 0, medkits: MEDKITS, grenades: GRENADES, armor: 0, healUntil: 0 };
 
 const hostNow = () => Date.now() + clockOffset;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -275,6 +275,7 @@ const SETTING_LABEL = {
   zone: ['Zone size', (v) => `${v} m`],
   scatter: ['Spread-out time', (v) => `${v} s`],
   teams: ['Teams', (v) => (v ? 'Alpha vs Bravo' : 'Free for all')],
+  drops: ['Supply drops', (v) => (v ? 'On' : 'Off')],
 };
 
 function renderSettings() {
@@ -567,6 +568,8 @@ function renderAmmo() {
   $('#reloadBtn').classList.toggle('need', kit.ammo === 0 && !(kit.reloadUntil > Date.now()));
   $('#medCount').textContent = kit.medkits;
   $('#healBtn').disabled = kit.medkits <= 0;
+  $('#armorFill').style.width = `${kit.armor}%`;
+  $('.armorbar').classList.toggle('on', kit.armor > 0);
   $('#nadeCount').textContent = kit.grenades;
   $('#nadeBtn').disabled = kit.grenades <= 0;
 }
@@ -653,6 +656,9 @@ function hudFrame() {
   };
   if (scanData && scanData.until > hostNow()) {
     for (const t of scanData.targets) place(t.bearing, '', `${t.dist}m`, COLORS[t.color]?.hex);
+  }
+  if (sensors.pos && view.drops?.length && view.phase === 'playing') {
+    for (const d of view.drops) place(bearing(sensors.pos, d), 'drop', `crate ${Math.round(distance(sensors.pos, d))}m`);
   }
   const z = view.zone;
   let zoneInfo = null;
@@ -859,6 +865,7 @@ function onServerMsg(msg) {
       kit.mag = msg.mag;
       kit.medkits = msg.medkits;
       if (Number.isFinite(msg.grenades)) kit.grenades = msg.grenades;
+      if (Number.isFinite(msg.armor)) kit.armor = msg.armor;
       // Trust the host's timers, but keep a local reload that is already running.
       const rl = toLocal(msg.reloadUntil);
       if (msg.reloadUntil) { kit.reloadUntil = rl; kit.reloadMs = kit.reloadMs || myWeapon().reloadMs; }
@@ -896,8 +903,13 @@ function onServerMsg(msg) {
     }
     case 'announce':
       if (msg.kind === 'streak') { sfx.streak(); banner(msg.text, 'streak'); }
+      else if (msg.kind === 'drop') { sfx.drop(); banner(msg.text, 'drop', 'Follow the green marker on your compass', 2400); }
       else if (msg.text === 'Fight!') { sfx.beep(true); banner('Fight!', 'big', '', 1200); vibrate(120); }
       else banner(msg.text, msg.kind === 'big' ? 'big' : '');
+      break;
+    case 'loot':
+      sfx.loot(); vibrate([40, 40, 40]);
+      banner('Supply drop', 'drop', msg.items.join(' · '), 2200);
       break;
     case 'thrown':
       shotMessage(`Grenade out · ${msg.dist} m`, 'hit');

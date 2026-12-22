@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Referee } from '../js/referee.js';
-import { WEAPONS, COLORS, GRENADE, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS } from '../js/rules.js';
+import { WEAPONS, COLORS, GRENADE, DROP, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS } from '../js/rules.js';
 const COLORS_HUE = (i) => COLORS[i].hue;
 
 // ~1e-4 deg lat = 11.1 m
@@ -271,6 +271,28 @@ const north = { heading: 0, person: true, hue: null };
   s2.advance(3000);
   const selfHp = s2.p('H').hp;
   assert.ok(selfHp < 100 && selfHp > 100 - GRENADE.dmg, `thrower hurt by own blast, halved (${selfHp})`);
+}
+
+// Supply drops and armour
+{
+  const g = setup({ weapons: { H: 'sniper' } });
+  g.ref.handle('H', { t: 'start' }); g.advance(20000);
+  g.advance(DROP.firstMs);
+  assert.equal(g.ref.drops.length, 1, 'a crate appears');
+  assert.equal(g.last('A', 'announce').text, 'Supply drop!');
+  const crate = g.ref.drops[0];
+  assert.ok(g.ref.publicState().drops[0].lat === crate.lat);
+  // A walks onto the crate
+  g.p('A').pos = { lat: crate.lat, lon: crate.lon, acc: 4, t: g.now };
+  g.ref.tick();
+  assert.equal(g.ref.drops.length, 0, 'claimed');
+  assert.equal(g.p('A').armor, 50);
+  assert.equal(g.last('A', 'loot').items[0], 'Armour +50');
+  // Armour soaks half of a sniper body shot (70 -> 35 armour, 35 HP)
+  g.p('A').pos = { ...at(30), t: g.now };
+  g.ref.handle('H', { t: 'shot', ...north });
+  assert.equal(g.p('A').armor, 15);
+  assert.equal(g.p('A').hp, 100 - 35);
 }
 
 console.log('all referee tests passed');

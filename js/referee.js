@@ -3,7 +3,7 @@
 
 import {
   COLORS, MAX_PLAYERS, WEAPONS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, HEAL_HP,
-  RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE,
+  RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP,
   resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor, destination, grenadeDamage,
 } from './rules.js';
 
@@ -21,6 +21,7 @@ const SETTINGS = {
   zone: [100, 200, 400],
   scatter: [10, 20, 30],
   teams: [0, 2],
+  drops: [1, 0],
 };
 
 const STREAKS = { 2: 'Double kill', 3: 'Triple kill: scan unlocked', 4: 'Rampage', 5: 'Unstoppable' };
@@ -32,7 +33,7 @@ export class Referee {
     this.broadcast = broadcast;
     this.now = now;
     this.players = new Map();
-    this.settings = { mode: 'elim', hp: 100, minutes: 10, zone: 200, scatter: 20, teams: 0 };
+    this.settings = { mode: 'elim', hp: 100, minutes: 10, zone: 200, scatter: 20, teams: 0, drops: 1 };
     this.phase = 'lobby';      // lobby -> scatter -> playing -> over
     this.phaseEnds = 0;        // scatter end
     this.endsAt = 0;           // time limit (dm, br)
@@ -41,6 +42,9 @@ export class Referee {
     this.winnerTeam = null;
     this.lastZoneTick = 0;
     this.nades = [];           // grenades in flight
+    this.drops = [];           // supply crates on the ground
+    this.dropSeq = 0;
+    this.nextDropAt = 0;
     this.dirty = false;
   }
 
@@ -71,6 +75,7 @@ export class Referee {
     p.reloadUntil = 0;
     p.medkits = MEDKITS;
     p.grenades = GRENADES;
+    p.armor = 0;
     p.healUntil = 0;
     p.respawnAt = 0;
     p.streak = 0;
@@ -90,6 +95,7 @@ export class Referee {
       phaseEnds: this.phaseEnds,
       endsAt: this.endsAt,
       zone: this.zone,
+      drops: this.drops.map((d) => ({ id: d.id, lat: d.lat, lon: d.lon, until: d.until })),
       winner: this.winner,
       winnerTeam: this.winnerTeam,
       serverNow: this.now(),
@@ -109,7 +115,7 @@ export class Referee {
   sendKit(p) {
     this.send(p.id, {
       t: 'kit', ammo: p.ammo, mag: this.weapon(p).mag, reloadUntil: p.reloadUntil,
-      medkits: p.medkits, grenades: p.grenades, healUntil: p.healUntil, serverNow: this.now(),
+      medkits: p.medkits, grenades: p.grenades, armor: p.armor, healUntil: p.healUntil, serverNow: this.now(),
     });
   }
 
@@ -160,7 +166,7 @@ export class Referee {
       case 'again':
         if (!isHost || this.phase !== 'over') return;
         this.phase = 'lobby';
-        this.winner = null; this.winnerTeam = null; this.zone = null; this.endsAt = 0;
+        this.winner = null; this.winnerTeam = null; this.zone = null; this.endsAt = 0; this.drops = [];
         for (const q of this.list()) if (!q.connected) this.players.delete(q.id);
         this.list().forEach((q) => { this.freshLife(q); this.resetStats(q); this.sendKit(q); });
         this.push();
@@ -220,6 +226,8 @@ export class Referee {
     this.phaseEnds = now + this.settings.scatter * 1000;
     this.endsAt = this.settings.mode === 'elim' ? 0 : this.phaseEnds + this.settings.minutes * 60000;
     this.zone = null;
+    this.drops = [];
+    this.nextDropAt = this.phaseEnds + DROP.firstMs;
     if (this.settings.mode === 'br') {
       // Centre on where the players are, not on any one of them.
       const located = ps.filter((q) => q.pos);
@@ -312,6 +320,12 @@ export class Referee {
 
   /** Apply damage from an attacker (a player, or null for the zone). Returns what was dealt. */
   damage(target, attacker, amount, cause, now, { head = false, zone = false, from } = {}) {
+    if (target.armor > 0 && !zone) {
+      const soaked = Math.min(target.armor, Math.round(amount / 2));
+      target.armor -= soaked;
+      amount -= soaked;
+      this.sendKit(target);
+    }
     const dmg = Math.min(target.hp, amount);
     target.hp -= dmg;
     if (target.healUntil) { target.healUntil = 0; this.sendKit(target); } // damage cancels healing
@@ -513,10 +527,61 @@ export class Referee {
       for (const p of this.list()) {
         if (p.alive && p.uavUntil > now && p.pos) this.scan(p, now);
       }
+      this.tickDrops(now);
       this.checkEnd(now);
     }
 
     if (this.dirty) this.push();
+  }
+
+  /** Supply crates: spawn near the players (inside the zone in battle royale), first to reach one claims it. */
+  tickDrops(now) {
+    const before = this.drops.length;
+    this.drops = this.drops.filter((d) => now < d.until);
+    if (this.drops.length !== before) this.dirty = true;
+
+    if (this.settings.drops && now >= this.nextDropAt && this.drops.length < DROP.max) {
+      this.nextDropAt = now + DROP.everyMs;
+      const located = this.list().filter((q) => q.alive && q.pos && now - q.pos.t <= STALE_MS);
+      if (located.length) {
+        let center = {
+          lat: located.reduce((a, q) => a + q.pos.lat, 0) / located.length,
+          lon: located.reduce((a, q) => a + q.pos.lon, 0) / located.length,
+        };
+        let r = Math.min(150, Math.max(15, Math.max(...located.map((q) => distance(center, q.pos))) * 0.8));
+        if (this.zone) { center = this.zone; r = Math.max(10, zoneRadius(this.zone, now) * 0.6); }
+        const spot = destination(center, Math.random() * 360, Math.sqrt(Math.random()) * r);
+        this.drops.push({ id: ++this.dropSeq, lat: spot.lat, lon: spot.lon, until: now + DROP.lastsMs });
+        this.broadcast({ t: 'announce', text: 'Supply drop!', kind: 'drop' });
+        this.dirty = true;
+      }
+    }
+
+    for (const d of [...this.drops]) {
+      const taker = this.list()
+        .filter((q) => q.alive && q.connected && q.pos && now - q.pos.t <= STALE_MS)
+        .map((q) => ({ q, d: distance(q.pos, d) - Math.min(q.pos.acc, 10) / 2 }))
+        .filter((x) => x.d <= DROP.reach)
+        .sort((a, b) => a.d - b.d)[0];
+      if (taker) this.claim(taker.q, d, now);
+    }
+  }
+
+  claim(p, d, now) {
+    this.drops = this.drops.filter((x) => x !== d);
+    p.armor = Math.min(ARMOR_MAX, p.armor + 50);
+    const extras = [
+      ['Medkit', () => { p.medkits++; }],
+      ['Grenade', () => { p.grenades++; }],
+      ['Full ammo', () => { p.ammo = this.weapon(p).mag; p.reloadUntil = 0; }],
+      ['Enemy scan', () => { p.uavUntil = now + UAV_MS; }],
+    ];
+    const [name, give] = extras[Math.floor(Math.random() * extras.length)];
+    give();
+    this.sendKit(p);
+    this.send(p.id, { t: 'loot', items: ['Armour +50', name] });
+    this.feed(`${p.name} grabbed the supply drop`);
+    this.dirty = true;
   }
 
   /** Earned scan: directions and distances to the nearest enemies. */
