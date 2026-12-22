@@ -58,6 +58,13 @@ function setMsg(el, text, bad = false) {
   el.classList.toggle('bad', !!bad);
 }
 
+/** Replace an element's content only when it changed, so a tap never lands on a button mid-rebuild. */
+function setHTML(el, html) {
+  if (el._html === html) return;
+  el._html = html;
+  el.innerHTML = html;
+}
+
 function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
@@ -326,12 +333,12 @@ function weaponStats(w) {
 
 function renderWeapons() {
   const cur = myWeaponId();
-  $('#weaponPick').innerHTML = WEAPON_IDS.map((id) => {
+  setHTML($('#weaponPick'), WEAPON_IDS.map((id) => {
     const w = WEAPONS[id];
     return `<button class="wcard ${id === cur ? 'sel' : ''}" data-w="${id}">
       ${weaponSvg(id)}<span class="wn">${w.name}</span><span class="wb">${w.blurb}</span>${weaponStats(w)}
     </button>`;
-  }).join('');
+  }).join(''));
 }
 $('#weaponPick').addEventListener('click', (e) => {
   const b = e.target.closest('[data-w]');
@@ -357,12 +364,16 @@ function renderSettings() {
   const host = net.isHost;
   const keys = Object.keys(SETTINGS).filter((k) =>
     !(k === 'minutes' && s.mode === 'elim') && !(k === 'zone' && s.mode !== 'br'));
-  $('#settingsBox').innerHTML = keys.map((k) => {
+  setHTML($('#settingsBox'), keys.map((k) => {
     const [label, fmt] = SETTING_LABEL[k];
     return `<div class="setting"><span>${label}</span><div class="seg seg-${k}">${SETTINGS[k].map((v) =>
       `<button data-k="${k}" data-v="${v}" class="${s[k] === v ? 'on' : ''}" ${host ? '' : 'disabled'}>${fmt(v)}</button>`).join('')}</div></div>`;
-  }).join('') + `<p class="mode-blurb">${MODES[s.mode].blurb}${host ? '' : ' The host picks the settings.'}</p>`;
+  }).join('') + `<p class="mode-blurb">${MODES[s.mode].blurb}${host ? '' : ' The host picks the settings.'}</p>`);
 }
+$('#colorPick').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-color]');
+  if (b && !b.disabled) net.toHost({ t: 'color', color: Number(b.dataset.color) });
+});
 $('#settingsBox').addEventListener('click', (e) => {
   const b = e.target.closest('[data-k]');
   if (!b || !net.isHost) return;
@@ -386,19 +397,13 @@ function renderLobby() {
   renderSettings();
   $('#loadoutNote').hidden = view.settings.mode !== 'gun';
 
-  const pick = $('#colorPick');
-  pick.innerHTML = '';
-  COLORS.forEach((c, i) => {
+  setHTML($('#colorPick'), COLORS.map((c, i) => {
     const owner = players.find((p) => p.color === i);
-    const b = document.createElement('button');
-    b.className = 'swatch' + (m?.color === i ? ' mine' : '');
-    b.style.setProperty('--c', c.hex);
-    b.disabled = !!owner && owner.id !== me.id;
-    b.setAttribute('aria-label', owner ? `${c.name}: ${owner.name}` : c.name);
-    b.innerHTML = SHIRT + `<span class="tk">${owner ? esc(owner.id === me.id ? 'You' : owner.name.slice(0, 5)) : c.name}</span>`;
-    b.addEventListener('click', () => net.toHost({ t: 'color', color: i }));
-    pick.appendChild(b);
-  });
+    const taken = !!owner && owner.id !== me.id;
+    const label = owner ? `${c.name}: ${owner.name}` : c.name;
+    const tag = owner ? (owner.id === me.id ? 'You' : owner.name.slice(0, 5)) : c.name;
+    return `<button class="swatch${m?.color === i ? ' mine' : ''}" style="--c:${c.hex}" data-color="${i}"${taken ? ' disabled' : ''} aria-label="${esc(label)}">${SHIRT}<span class="tk">${esc(tag)}</span></button>`;
+  }).join(''));
   if (m) {
     $('#myColorName').textContent = COLORS[m.color].name;
     $('#myColorName').style.color = COLORS[m.color].hex;
@@ -409,7 +414,7 @@ function renderLobby() {
   $('#teamBtn').hidden = !teams;
   if (teams && m) $('#teamBtn').textContent = `Switch to ${TEAMS[m.team ? 0 : 1].name}`;
   const order = teams ? [...players].sort((a, b) => a.team - b.team) : players;
-  $('#playerList').innerHTML = order.map((p) => `
+  setHTML($('#playerList'), order.map((p) => `
     <li${teams ? ` class="team" style="--tc:${TEAMS[p.team].hex}"` : ''}>
       <span class="av" style="--c:${COLORS[p.color].hex}">${esc(initials(p.name))}</span>
       <span class="pinfo">
@@ -417,7 +422,7 @@ function renderLobby() {
         <span class="pmeta">${weaponSvg(p.weapon)}${WEAPONS[p.weapon].name} · ${COLORS[p.color].name}</span>
       </span>
       <span class="pstate ${p.ready ? 'ok' : ''}">${p.ready ? 'Ready' : 'Setting up'}</span>
-    </li>`).join('');
+    </li>`).join(''));
 
   if (view.practice) {
     $('#startBtn').disabled = !m?.ready;
@@ -761,6 +766,7 @@ const PPD = 3; // pixels per degree
  * and incoming grenades. Other players' positions are never sent, so they only show after a scan.
  */
 const radarCv = $('#radarHud');
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const RADAR_RANGE = 80;              // metres from the centre to the rim
 const FOV = (26 * Math.PI) / 180;    // half the camera's view, roughly
 let radarPx = 0;
@@ -798,7 +804,7 @@ function drawRadar(now, h, zoneInfo) {
 
   // sweep, as on the home screen
   const sw = ((now / 2600) % 1) * Math.PI * 2 - Math.PI / 2;
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < (calm.matches ? 0 : 10); i++) {
     g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, rim, sw - (i + 1) * 0.06, sw - i * 0.06); g.closePath();
     g.fillStyle = `rgba(255, 69, 58, ${0.16 * (1 - i / 10)})`; g.fill();
   }
@@ -1163,7 +1169,9 @@ function onServerMsg(msg) {
       if (!msg.zone) damageArc(msg.from);
       const how = msg.cause === 'Grenade' ? (msg.by === 'your own grenade' ? 'your own grenade' : `${msg.by}'s grenade`) : msg.by;
       const detail = [msg.cause && msg.cause !== 'Grenade' && msg.cause !== 'Zone' ? msg.cause : '', msg.dist ? `${msg.dist} m` : '', msg.head ? 'headshot' : ''].filter(Boolean).join(' · ');
-      if (msg.hp <= 0) $('#deadBy').textContent = msg.zone ? 'Caught outside the zone.' : `Taken out by ${how}${detail ? ` · ${detail}` : ''}`;
+      const killer = msg.byId && msg.byId !== me.id ? view?.players.find((p) => p.id === msg.byId) : null;
+      const left = killer?.alive ? `. ${killer.name} has ${killer.hp} HP left` : '';
+      if (msg.hp <= 0) $('#deadBy').textContent = msg.zone ? 'Caught outside the zone.' : `Taken out by ${how}${detail ? ` · ${detail}` : ''}${left}`;
       else if (!msg.zone) addFeed(`${how} hit you${msg.head ? ' in the head' : ''} −${msg.dmg}`);
       break;
     }

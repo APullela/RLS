@@ -782,3 +782,12 @@ body.aimtest #lobby { visibility: hidden; }
 .tips li > i svg { width: 100%; height: 100%; }
 .tips b { display: block; color: #fff; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 2px; }
 body.practice .not-practice { display: none !important; }
+
+/* fewer moving parts for people who ask their phone for reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .sweep, .blip, .live, .perm.wait .pi, #nadeWarn, #zoneMsg.out, #reloadBtn.need { animation: none !important; }
+  body.shake #camWrap { animation: none; }
+  .dmgpop, .killpop { animation-name: fadeonly; }
+  .dmgpop { transform: translateX(-50%); }
+}
+@keyframes fadeonly { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }

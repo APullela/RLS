@@ -356,7 +356,7 @@ export class Referee {
     if (target.healUntil) { target.healUntil = 0; this.sendKit(target); } // damage cancels healing
     if (attacker && attacker !== target) attacker.stats.dmg += dmg;
     const dir = from !== undefined ? from : target.pos && attacker?.pos && attacker !== target ? bearing(target.pos, attacker.pos) : null;
-    this.send(target.id, { t: 'hurt', by: zone ? 'the zone' : attacker === target ? 'your own grenade' : attacker?.name, dmg, hp: target.hp, head, from: dir, zone, cause, dist });
+    this.send(target.id, { t: 'hurt', by: zone ? 'the zone' : attacker === target ? 'your own grenade' : attacker?.name, byId: attacker?.id, dmg, hp: target.hp, head, from: dir, zone, cause, dist });
     const killed = target.hp <= 0;
     if (killed) this.kill(target, attacker === target ? null : attacker, { name: cause }, head, now);
     this.dirty = true;
