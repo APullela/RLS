@@ -3,8 +3,8 @@
 
 import {
   COLORS, MAX_PLAYERS, WEAPONS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, HEAL_HP,
-  RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER,
-  resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor, destination, grenadeDamage,
+  RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER, DRONE,
+  droneBearing, angDiff, resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor, destination, grenadeDamage,
 } from './rules.js';
 
 export const TEAMS = [{ name: 'Alpha', hex: '#ff9f0a' }, { name: 'Bravo', hex: '#64d2ff' }];
@@ -46,6 +46,10 @@ export class Referee {
     this.drops = [];           // supply crates on the ground
     this.dropSeq = 0;
     this.nextDropAt = 0;
+    this.drones = [];          // practice targets
+    this.droneSeq = 0;
+    this.nextDroneAt = 0;
+    this.lastAim = null;       // practice: the last heading a shot was fired at
     this.dirty = false;
   }
 
@@ -104,6 +108,7 @@ export class Referee {
       winner: this.winner,
       winnerTeam: this.winnerTeam,
       practice: this.practice,
+      drones: this.practice ? this.drones.map(({ id, b0, t0, vb, el, hp, until }) => ({ id, b0, t0, vb, el, hp, max: DRONE.hp, until })) : undefined,
       serverNow: this.now(),
       // No positions: nobody's phone learns where the others are.
       players: this.list().map((p) => ({
@@ -243,6 +248,8 @@ export class Referee {
     this.zone = null;
     this.drops = [];
     this.nextDropAt = this.phaseEnds + DROP.firstMs;
+    this.drones = [];
+    this.nextDroneAt = this.phaseEnds + DRONE.firstMs;
     if (this.settings.mode === 'br') {
       // Centre on where the players are, not on any one of them.
       const located = ps.filter((q) => q.pos);
@@ -300,8 +307,26 @@ export class Referee {
     shooter.protectedUntil = 0; // shooting ends spawn protection
 
     if (this.practice) {
-      // Solo: anyone the camera sees is a target; damage as if they were 20 m away.
-      if (msg.person !== true) return reply({ hit: false, reason: 'Nobody in your crosshair', ammo: shooter.ammo });
+      if (Number.isFinite(msg.heading)) this.lastAim = msg.heading;
+      // Solo: anyone the camera sees is a target (damage as if 20 m away); otherwise drones.
+      if (msg.person !== true) {
+        const drone = this.droneAt(msg, w, now);
+        if (!drone) return reply({ hit: false, reason: this.drones.length ? 'Missed: find a drone on the radar' : 'Nobody in your crosshair', ammo: shooter.ammo });
+        const dmg = Math.min(drone.hp, damageAt(w, DRONE.dist, false));
+        drone.hp -= dmg;
+        shooter.stats.hits++;
+        shooter.stats.dmg += dmg;
+        const killed = drone.hp <= 0;
+        if (killed) {
+          this.drones = this.drones.filter((d) => d !== drone);
+          shooter.stats.kills++;
+          shooter.streak = (shooter.streak || 0) + 1;
+          const s = STREAKS[Math.min(shooter.streak, 5)];
+          if (shooter.streak >= 2 && s && shooter.streak !== 3) this.announce(shooter.id, s, 'streak');
+        }
+        this.dirty = true;
+        return reply({ hit: true, target: 'Drone', drone: drone.id, dmg, head: false, killed, dist: DRONE.dist, ammo: shooter.ammo });
+      }
       const head = msg.head === true;
       shooter.stats.hits++;
       if (head) shooter.stats.heads++;
@@ -341,6 +366,33 @@ export class Referee {
     reply({ hit: true, target: target.name, dmg, head, killed, dist: Math.round(r.dist), ammo: shooter.ammo });
     this.checkEnd(now);
     this.push();
+  }
+
+  /** Practice: the drone nearest the aim, if one is close enough to it in bearing and height. */
+  droneAt(msg, w, now) {
+    if (!Number.isFinite(msg.heading)) return null;
+    const tol = DRONE.size + Math.max(0, w.spread) * 0.5;
+    const hasPitch = Number.isFinite(msg.pitch);
+    return this.drones
+      .map((d) => ({ d, off: Math.abs(angDiff(msg.heading, droneBearing(d, now))), up: hasPitch ? Math.abs(msg.pitch - d.el) : 0 }))
+      .filter((x) => x.off <= tol && x.up <= tol + 3)
+      .sort((a, b) => a.off + a.up - (b.off + b.up))[0]?.d || null;
+  }
+
+  /** Practice: keep a few drones in the air around the player; unshot ones fly off. */
+  tickDrones(now) {
+    const before = this.drones.length;
+    this.drones = this.drones.filter((d) => now < d.until);
+    if (this.drones.length !== before) this.dirty = true;
+    if (this.drones.length >= DRONE.max || now < this.nextDroneAt) return;
+    this.nextDroneAt = now + DRONE.everyMs;
+    // Near where the player last aimed, so the first few are easy to find.
+    const around = Number.isFinite(this.lastAim) ? this.lastAim : Math.random() * 360;
+    const b0 = (around + (Math.random() - 0.5) * 220 + 360) % 360;
+    const speed = DRONE.drift[0] + Math.random() * (DRONE.drift[1] - DRONE.drift[0]);
+    const el = Math.round(DRONE.elev[0] + Math.random() * (DRONE.elev[1] - DRONE.elev[0]));
+    this.drones.push({ id: ++this.droneSeq, b0, t0: now, vb: Math.random() < 0.5 ? -speed : speed, el, hp: DRONE.hp, until: now + DRONE.lifeMs });
+    this.dirty = true;
   }
 
   /** Apply damage from an attacker (a player, or null for the zone). Returns what was dealt. */
@@ -590,6 +642,7 @@ export class Referee {
         if (p.alive && p.uavUntil > now && p.pos) this.scan(p, now);
       }
       this.tickDrops(now);
+      if (this.practice) this.tickDrones(now);
       this.checkEnd(now);
     }
 

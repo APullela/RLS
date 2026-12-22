@@ -1,4 +1,4 @@
-import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, GRENADES, GRENADE, GUN_ORDER, distance, bearing, zoneRadius, nearestColor } from './rules.js';
+import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, GRENADES, GRENADE, GUN_ORDER, DRONE, droneBearing, distance, bearing, zoneRadius, nearestColor } from './rules.js';
 import { Referee, SETTINGS, TIMEOUT_MS, TEAMS } from './referee.js';
 import { sensors, compassLabel } from './sensors.js';
 import { analyzeFrame } from './vision.js';
@@ -426,7 +426,7 @@ function renderLobby() {
 
   if (view.practice) {
     $('#startBtn').disabled = !m?.ready;
-    setMsg($('#lobbyMsg'), m?.ready ? 'Practice: anyone in your crosshair counts as a target. Tap Start.' : 'Finishing setup…');
+    setMsg($('#lobbyMsg'), m?.ready ? 'Practice: shoot down drones that appear around you (or anyone in your crosshair). Tap Start.' : 'Finishing setup…');
   } else if (net.isHost) {
     const notReady = players.filter((p) => !p.ready).length;
     const oneTeam = teams && new Set(players.map((p) => p.team)).size < 2;
@@ -536,7 +536,7 @@ async function fire() {
   if (now - lock.t > 350) {
     try { r = await analyzeFrame(video, zoom); } catch { r = { person: false, hue: null, head: false }; }
   }
-  net.toHost({ t: 'shot', heading, person: r.person, hue: r.hue, head: r.head });
+  net.toHost({ t: 'shot', heading, pitch: sensors.pitch, person: r.person, hue: r.hue, head: r.head });
   if (kit.ammo <= 0) setTimeout(reload, 250);
 }
 
@@ -832,6 +832,12 @@ function drawRadar(now, h, zoneInfo) {
       g.fillRect(x - s / 2, y - s / 2, s, s); g.strokeRect(x - s / 2, y - s / 2, s, s);
     }
   }
+  for (const d of view.phase === 'playing' ? view.drones || [] : []) {
+    const [x, y] = xy(droneBearing(d, hostNow()), DRONE.dist);
+    const s = 4.5 * dpr;
+    g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y); g.closePath();
+    g.fillStyle = '#ff9f0a'; g.fill(); g.lineWidth = dpr; g.strokeStyle = '#000'; g.stroke();
+  }
   if (scanData && scanData.until > hostNow()) {
     const pulse = 0.6 + 0.4 * Math.sin(now / 160);
     for (const t of scanData.targets) {
@@ -872,6 +878,67 @@ function drawRadar(now, h, zoneInfo) {
   }
 }
 
+/*
+ * Practice drones drawn over the camera picture. Each one has a compass bearing and a height
+ * above the horizon; project them with an estimate of the camera's field of view.
+ */
+const CAMERA_FOV = 69; // degrees along the picture's long side, typical for a phone's main camera
+const DRONE_SVG = `<svg viewBox="0 0 64 30" aria-hidden="true">
+  <g class="rot"><ellipse cx="8" cy="6" rx="8" ry="1.7"/><ellipse cx="56" cy="6" rx="8" ry="1.7"/></g>
+  <path d="M8 7v4h14M56 7v4H42" fill="none" stroke="#14171b" stroke-width="3" stroke-linecap="round"/>
+  <rect x="20" y="9" width="24" height="12" rx="5" fill="#2f353d" stroke="#0b0d10" stroke-width="1.5"/>
+  <path d="M24 21l-3 6M40 21l3 6" stroke="#14171b" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="32" cy="20" r="4" fill="#0b0d10"/><circle class="eye" cx="32" cy="20" r="1.7" fill="#ff453a"/>
+  <circle cx="22.5" cy="12.5" r="1.3" fill="#ff453a"/><circle cx="41.5" cy="12.5" r="1.3" fill="#30d158"/>
+</svg>`;
+function focalPx() {
+  const W = innerWidth, H = innerHeight;
+  const vw = video.videoWidth || 3, vh = video.videoHeight || 4;
+  const f = Math.max(vw, vh) / 2 / Math.tan((CAMERA_FOV / 2) * (Math.PI / 180));
+  return f * Math.max(W / vw, H / vh) * (zoom || 1); // the picture covers the screen, so it is scaled up
+}
+function drawDrones(h) {
+  const box = $('#drones');
+  const list = view.phase === 'playing' && h != null ? view.drones || [] : [];
+  const live = new Set(list.map((d) => String(d.id)));
+  for (const el of [...box.children]) if (!live.has(el.dataset.id) && !el.classList.contains('boom')) el.remove();
+  let onTarget = false;
+  if (!list.length) { $('#crosshair').classList.remove('dronelock'); return; }
+  const W = innerWidth, H = innerHeight;
+  const F = focalPx();
+  const pitch = sensors.pitch ?? 0;
+  const size = 2 * F * Math.tan((DRONE.size - 1) * (Math.PI / 180));
+  for (const d of list) {
+    let el = box.querySelector(`[data-id="${d.id}"]`);
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'drone';
+      el.dataset.id = d.id;
+      el.innerHTML = `${DRONE_SVG}<i class="dhp"><b></b></i>`;
+      box.appendChild(el);
+    }
+    if (el.classList.contains('boom')) continue;
+    const rel = ((droneBearing(d, hostNow()) - h + 540) % 360) - 180; // signed: right of the aim is positive
+    const up = d.el - pitch;
+    if (Math.abs(rel) <= DRONE.size && Math.abs(up) <= DRONE.size + 3) onTarget = true; // same test the referee uses
+    const visible = Math.abs(rel) < 80 && Math.abs(up) < 80;
+    const x = W / 2 + F * Math.tan(rel * (Math.PI / 180));
+    const y = H / 2 - F * Math.tan(up * (Math.PI / 180));
+    el.hidden = !visible || x < -size || x > W + size || y < -size || y > H + size;
+    if (el.hidden) continue;
+    el.style.width = `${size}px`;
+    el.style.transform = `translate(${x - size / 2}px, ${y - size * 0.25}px)`;
+    el.querySelector('.dhp b').style.width = `${(d.hp / d.max) * 100}%`;
+  }
+  $('#crosshair').classList.toggle('dronelock', onTarget);
+}
+function droneBoom(id) {
+  const el = $(`#drones [data-id="${id}"]`);
+  if (!el) return;
+  el.classList.add('boom');
+  setTimeout(() => el.remove(), 650);
+}
+
 let scanData = null;
 let lastBeat = 0;
 let lastCountdown = null;
@@ -897,6 +964,9 @@ function hudFrame() {
   if (scanData && scanData.until > hostNow()) {
     for (const t of scanData.targets) place(t.bearing, '', `${t.dist}m`, COLORS[t.color]?.hex);
   }
+  if (view.drones?.length && view.phase === 'playing') {
+    for (const d of view.drones) place(droneBearing(d, hostNow()), 'drone', 'drone');
+  }
   if (sensors.pos && view.drops?.length && view.phase === 'playing') {
     for (const d of view.drops) place(bearing(sensors.pos, d), 'drop', `crate ${Math.round(distance(sensors.pos, d))}m`);
   }
@@ -911,6 +981,7 @@ function hudFrame() {
   }
   $('#tapeMarks').innerHTML = marks;
   drawRadar(now, h, zoneInfo);
+  drawDrones(h);
 
   $('#headingText').textContent = compassLabel(h);
   const stale = !sensors.pos || now - sensors.pos.t > 12000;
@@ -951,7 +1022,8 @@ function hudFrame() {
     fireBtn.classList.toggle('locked', !canShoot());
     if (view.practice) {
       const st = mine()?.stats;
-      pill.textContent = `PRACTICE · ${st?.hits || 0}/${st?.shots || 0}`;
+      const acc = st?.shots ? Math.round((st.hits / st.shots) * 100) : 0;
+      pill.textContent = `DRONES ${st?.kills || 0} · ${st?.hits || 0}/${st?.shots || 0} (${acc}%)`;
       pill.classList.remove('hot');
     } else if (view.endsAt && view.phase === 'playing') {
       const s = Math.max(0, Math.round((view.endsAt - hostNow()) / 1000));
@@ -1154,7 +1226,10 @@ function onServerMsg(msg) {
         const kind = msg.killed ? 'kill' : msg.head ? 'head' : 'hit';
         hitmarker(kind);
         if (msg.dmg) popDamage(msg.dmg, kind);
-        shotMessage(msg.killed ? `Eliminated ${msg.target}!` : `${msg.head ? 'HEADSHOT · ' : ''}${msg.target} −${msg.dmg} · ${msg.dist} m`, kind);
+        if (msg.drone) {
+          shotMessage(msg.killed ? 'Drone down!' : `Drone −${msg.dmg}`, kind);
+          if (msg.killed) droneBoom(msg.drone);
+        } else shotMessage(msg.killed ? `Eliminated ${msg.target}!` : `${msg.head ? 'HEADSHOT · ' : ''}${msg.target} −${msg.dmg} · ${msg.dist} m`, kind);
         if (msg.killed) { sfx.kill(); vibrate([30, 30, 60]); } else if (msg.head) sfx.head(); else sfx.hit();
       } else if (!msg.quiet) {
         shotMessage(msg.reason, 'miss');
@@ -1179,7 +1254,7 @@ function onServerMsg(msg) {
       if (msg.kind === 'streak') { sfx.streak(); banner(msg.text, 'streak'); }
       else if (msg.kind === 'drop') { sfx.drop(); banner(msg.text, 'drop', 'Follow the green marker on your compass', 2400); }
       else if (msg.kind === 'level') { sfx.streak(); vibrate([40, 30, 40]); banner(msg.text, 'streak', msg.sub || '', 2200); }
-      else if (msg.text === 'Fight!') { sfx.beep(true); banner('Fight!', 'big', '', 1200); vibrate(120); }
+      else if (msg.text === 'Fight!') { sfx.beep(true); banner('Fight!', 'big', view?.practice ? 'Drones incoming: find them on the radar' : '', view?.practice ? 2200 : 1200); vibrate(120); }
       else banner(msg.text, msg.kind === 'big' ? 'big' : '');
       break;
     case 'loot':

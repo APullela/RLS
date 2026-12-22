@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Referee } from '../js/referee.js';
-import { WEAPONS, COLORS, GRENADE, DROP, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS, PROTECT_MS, GUN_ORDER } from '../js/rules.js';
+import { WEAPONS, COLORS, GRENADE, DROP, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS, PROTECT_MS, GUN_ORDER, DRONE, droneBearing } from '../js/rules.js';
 const COLORS_HUE = (i) => COLORS[i].hue;
 
 // ~1e-4 deg lat = 11.1 m
@@ -315,10 +315,48 @@ const north = { heading: 0, person: true, hue: null };
   assert.equal(r.hit, true);
   assert.equal(r.dmg, damageAt(WEAPONS.pistol, 20, true));
   t += 1000;
+  ref.drones = []; // no practice drone in the way of the deliberate miss
   ref.handle('me', { t: 'shot', heading: 0, person: false });
   assert.equal(out.filter((m) => m.t === 'shot').at(-1).hit, false);
   t += 60000; ref.tick();
   assert.equal(ref.phase, 'playing', 'practice keeps going');
+}
+
+// Practice drones: appear once the fight starts, go down to shots at their bearing and height, fly off if ignored
+{
+  let t = 6_000_000;
+  const out = [];
+  const ref = new Referee({ hostId: 'me', practice: true, now: () => t, send: (id, m) => out.push(m), broadcast: (m) => out.push(m) });
+  ref.handle('me', { t: 'join', name: 'Solo', weapon: 'rifle' });
+  ref.handle('me', { t: 'ready', ok: true });
+  ref.handle('me', { t: 'start' });
+  t += 21000; ref.tick();
+  assert.equal(ref.phase, 'playing');
+  assert.equal(ref.drones.length, 0, 'no drone the instant the fight starts');
+  t += DRONE.firstMs; ref.tick();
+  assert.equal(ref.drones.length, 1, 'a drone appears');
+  assert.equal(ref.publicState().drones.length, 1, 'drones are public in practice');
+  const d = ref.drones[0];
+  const shoot = (heading, pitch) => { t += 300; ref.handle('me', { t: 'shot', heading, pitch, person: false }); return out.filter((m) => m.t === 'shot').at(-1); };
+  assert.equal(shoot((droneBearing(d, t + 300) + 40) % 360, d.el).hit, false, 'a shot 40° off misses');
+  assert.equal(shoot(droneBearing(d, t + 300), d.el + 20).hit, false, 'a shot 20° too high misses');
+  let r, hits = 0;
+  while (ref.drones.includes(d) && hits < 10) {
+    r = shoot(droneBearing(d, t + 300), d.el);
+    assert.equal(r.hit, true, 'on target');
+    assert.equal(r.drone, d.id);
+    hits++;
+  }
+  assert.equal(r.killed, true);
+  assert.equal(hits, Math.ceil(DRONE.hp / damageAt(WEAPONS.rifle, DRONE.dist, false)), 'rifle needs the expected hits');
+  assert.equal(ref.players.get('me').stats.kills, 1, 'drone kills count');
+  t += DRONE.everyMs; ref.tick();
+  assert.ok(ref.drones.length >= 1, 'another drone comes');
+  t += DRONE.lifeMs + 1; ref.tick();
+  assert.ok(ref.drones.every((x) => t < x.until), 'ignored drones fly off');
+  assert.equal(ref.phase, 'playing');
+  const multi = new Referee({ hostId: 'H', now: () => t, send: () => {}, broadcast: () => {} });
+  assert.equal(multi.publicState().drones, undefined, 'no drones outside practice');
 }
 
 // Gun game: each kill swaps the weapon, only a pistol kill on the last level wins, own weapons come back after

@@ -42,6 +42,15 @@ export const MODES = {
   gun:  { name: 'Gun game',      blurb: 'Respawns. Every kill swaps your weapon for the next one. The first kill with the pistol wins.' },
 };
 
+/**
+ * Practice drones: virtual targets that hover at a compass bearing and a height above the
+ * horizon (degrees), drifting sideways. size is how far off centre (degrees) still hits.
+ */
+export const DRONE = { max: 3, firstMs: 1500, everyMs: 3500, hp: 40, lifeMs: 30000, size: 5, drift: [2, 7], elev: [4, 16], dist: 25 };
+export function droneBearing(d, now) {
+  return (((d.b0 + (d.vb * (now - d.t0)) / 1000) % 360) + 360) % 360;
+}
+
 /** Gun game: everyone starts on the first weapon and moves along one per kill. */
 export const GUN_ORDER = ['rifle', 'smg', 'shotgun', 'sniper', 'pistol'];
 

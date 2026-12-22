@@ -15,7 +15,7 @@ Real-world laser tag in a mobile web page. Your phone's camera is the scope, the
 
 Play outdoors with players at least 10 m apart. Up to 6 players per game (one per colour).
 
-Tap **Practice solo** on the home screen to try every control on your own: anyone the camera sees counts as a target.
+Tap **Practice solo** on the home screen to play on your own: drones appear at real compass directions around you (find them on the radar and compass), and anyone the camera sees also counts as a target.
 
 ## Modes
 

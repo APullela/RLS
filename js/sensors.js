@@ -1,6 +1,6 @@
 // Compass heading of the back camera, and GPS position.
 
-export const sensors = { heading: null, headingAt: 0, pos: null, onPos: null };
+export const sensors = { heading: null, headingAt: 0, pitch: null, pos: null, onPos: null };
 
 const RAD = Math.PI / 180;
 let sx = 0, sy = 0, hasHeading = false;
@@ -26,6 +26,16 @@ export function cameraHeading(alpha, beta, gamma) {
   return (Math.atan2(east, north) / RAD + 360) % 360;
 }
 
+/** How far above the horizon the back camera points, in degrees (0 when the phone is upright). */
+export function cameraPitch(beta, gamma) {
+  const up = -Math.cos(beta * RAD) * Math.cos(gamma * RAD);
+  return Math.asin(Math.max(-1, Math.min(1, up))) / RAD;
+}
+
+function setPitch(p) {
+  sensors.pitch = sensors.pitch == null ? p : sensors.pitch * 0.7 + p * 0.3;
+}
+
 /** iOS asks for motion permission; it must be the first thing a tap handler awaits. */
 export async function requestOrientationPermission() {
   const DOE = window.DeviceOrientationEvent;
@@ -38,6 +48,7 @@ export async function requestOrientationPermission() {
 export function startCompass() {
   const absolute = 'ondeviceorientationabsolute' in window;
   window.addEventListener(absolute ? 'deviceorientationabsolute' : 'deviceorientation', (e) => {
+    if (e.beta != null) setPitch(cameraPitch(e.beta, e.gamma || 0));
     // iOS gives a true-north heading that already accounts for the camera direction.
     if (typeof e.webkitCompassHeading === 'number' && !Number.isNaN(e.webkitCompassHeading)) {
       setHeading(e.webkitCompassHeading);

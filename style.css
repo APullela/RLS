@@ -525,8 +525,8 @@ body.scoped #radarHud { display: none; }
 #crosshair[data-w="smg"] { width: 86px; height: 86px; margin: -43px 0 0 -43px; }
 #crosshair[data-w="sniper"] { width: 50px; height: 50px; margin: -25px 0 0 -25px; }
 #crosshair[data-w="pistol"] { width: 60px; height: 60px; margin: -30px 0 0 -30px; }
-#crosshair.locked i, #crosshair.locked::after { background: var(--accent); }
-#crosshair.locked { filter: drop-shadow(0 0 6px rgba(255, 69, 58, 0.8)); }
+#crosshair.locked i, #crosshair.locked::after, #crosshair.dronelock i, #crosshair.dronelock::after { background: var(--accent); }
+#crosshair.locked, #crosshair.dronelock { filter: drop-shadow(0 0 6px rgba(255, 69, 58, 0.8)); }
 #crosshair.locked.headlock::after { width: 12px; height: 12px; margin: -6px 0 0 -6px; background: var(--accent2); }
 #crosshair.kick { transform: translateY(-6px) scale(1.12); }
 
@@ -791,3 +791,24 @@ body.practice .not-practice { display: none !important; }
   .dmgpop { transform: translateX(-50%); }
 }
 @keyframes fadeonly { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
+
+/* practice drones */
+#drones { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.drone { position: absolute; left: 0; top: 0; will-change: transform; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.45)); }
+.drone svg { width: 100%; height: auto; display: block; animation: hover 1.6s ease-in-out infinite; }
+.drone .rot ellipse { fill: rgba(220, 228, 236, 0.55); animation: rotor 0.12s linear infinite; transform-box: fill-box; transform-origin: center; }
+.drone .eye { animation: blink 0.9s infinite; }
+.dhp { display: block; width: 60%; height: 4px; margin: 3px auto 0; border-radius: 2px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
+.dhp b { display: block; height: 100%; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width 0.15s; }
+.drone.boom svg { animation: droneboom 0.6s ease-out forwards; }
+.drone.boom::after {
+  content: ""; position: absolute; left: 50%; top: 40%; width: 120%; aspect-ratio: 1; transform: translate(-50%, -50%) scale(0.2);
+  border-radius: 50%; background: radial-gradient(circle, #fff 0, #ffd60a 22%, #ff9f0a 45%, rgba(255, 69, 58, 0.6) 62%, transparent 70%);
+  animation: blast 0.6s ease-out forwards;
+}
+.drone.boom .dhp { display: none; }
+@keyframes hover { 50% { transform: translateY(-4px); } }
+@keyframes rotor { 50% { transform: scaleX(0.35); } }
+@keyframes droneboom { to { transform: translateY(30px) rotate(25deg) scale(0.6); opacity: 0; } }
+@keyframes blast { 40% { opacity: 1; } to { transform: translate(-50%, -50%) scale(1.4); opacity: 0; } }
+#tapeMarks b.drone { --c: #ff9f0a; border-bottom-color: #ff9f0a; }
