@@ -62,8 +62,7 @@ body.shake #camWrap { animation: shake 0.12s; }
   background: repeating-linear-gradient(180deg, rgba(255,255,255,0.018) 0 1px, transparent 1px 3px);
 }
 body[data-screen="game"] #bgTopo { display: none; }
-body[data-screen="lobby"] #bgTopo { opacity: var(--lobbyTopo, 1); }
-body.cam-on[data-screen="lobby"] #bgTopo { opacity: 0.82; }
+body.aimtest #bgTopo { display: none; }
 
 .screen { position: fixed; inset: 0; z-index: 1; display: none; }
 .screen.active { display: block; }
@@ -683,7 +682,7 @@ body.scoped #scope { display: block; }
 #aimTest.locked .at-cross i { background: var(--accent); }
 .at-card {
   position: absolute; left: 12px; right: 12px; bottom: calc(14px + var(--safe-b));
-  background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 14px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 14px;
   display: flex; flex-direction: column; gap: 6px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
 }
 .at-card p { margin: 0; }
@@ -732,6 +731,8 @@ body.aimtest #lobby { visibility: hidden; }
 .menu-btn { width: 36px; height: 30px; padding: 0; border-radius: 8px; font-size: 16px; background: rgba(0,0,0,0.55); flex: none; }
 .center-row { justify-content: center; padding: 8px; }
 .tips { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; text-align: left; font-size: 14px; color: #d0d5db; }
-.tips li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.tips li { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px 10px 54px; position: relative; min-height: 52px; }
+.tips li > i { position: absolute; left: 10px; top: 10px; width: 32px; height: 32px; padding: 6px; border-radius: 6px; background: rgba(255, 69, 58, 0.14); color: var(--accent); display: flex; }
+.tips li > i svg { width: 100%; height: 100%; }
 .tips b { display: block; color: #fff; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 2px; }
 body.practice .not-practice { display: none !important; }
