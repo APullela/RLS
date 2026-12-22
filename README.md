@@ -65,13 +65,20 @@ The host can also set starting HP, the time limit, the zone size, the spread-out
 
 ## How a hit is decided
 
-All three checks come from sensors, never from what a player says:
+Every check comes from sensors, never from what a player says:
 
-1. **Camera:** a person-detection model (COCO-SSD, running on the phone) must see a person under the crosshair.
+1. **Camera:** a person-detection model (COCO-SSD, running on the phone) must see a person under the crosshair, or part of one: someone half hidden, or skin (an arm or a face round a corner). The crosshair turns red for a person and amber for part of one.
 2. **GPS + compass:** the host's phone checks which players stand in the direction the shooter's camera faced. The allowed error grows with GPS uncertainty and with the weapon's spread.
-3. **Shirt colour:** the dominant colour on the person's chest must match a player in that direction.
-   - If the colour is unreadable (black, white, patterned) or halfway between two players' colours, GPS alone decides, and only when one player is clearly the closest to the aim.
-   - Anything else is a miss.
+3. **Shirt colour** tells players apart. The camera reads the dominant colour on the person's chest, in sun or shade. Skin is left out, so an arm across the chest doesn't read as an orange shirt.
+
+The host decides in this order:
+
+- **The colour names a player in that direction:** that player is hit, even if someone else stands close by.
+- **GPS alone:** otherwise, the one player clearly closest to the aim (20° clear of the next) is hit, whatever colour the camera read. A shirt in deep shadow, a jacket over it, skin or a stranger's shirt doesn't cancel the hit.
+- **The colour names a player a little further off:** if GPS can't decide, a colour that names a player up to twice the usual allowance away (at most 70°) still hits them. This covers a phone whose GPS or compass is further out than it says.
+- **Anything else is a miss:** nobody in that direction, or two players too close to tell apart.
+
+Part of a person is decided by GPS alone, and the aim must be within three quarters of the usual allowance. It never counts as a headshot. In team games everyone counts when the host decides whom you aimed at, so a teammate standing in front of an enemy blocks the shot.
 
 The host's phone is the referee. Positions go only to the host, never to other players. The host ignores impossible GPS jumps (faster than 15 m/s), enforces each weapon's fire rate and tracks everyone's ammo.
 
@@ -124,7 +131,8 @@ node tests/referee.test.mjs
 - GPS is accurate to roughly 3–10 m outdoors and much worse indoors, so the game is meant for open outdoor spaces.
 - Phone compasses drift. Wave the phone in a figure 8 before playing.
 - Hits count through walls and trees if the camera still sees the person.
-- Poor light muddies colours, and black, white or patterned shirts can't be read at all; GPS alone then decides. Plain, bright shirts work best.
+- Black, white, grey, patterned or skin-toned shirts can't be read; GPS alone then decides. Shade is fine. Plain, bright shirts work best.
+- Anything skin-coloured and small under the crosshair (a tan bag, a wooden post) counts as part of someone, so GPS alone decides. A wall or floor that colour doesn't count.
 - Camera zoom depends on the browser exposing it. Elsewhere scopes enlarge the picture instead, which looks softer.
 - There is no relay (TURN) server, so phones must reach each other directly. Some mobile networks block that; the join screen then says so. The fix is to have everyone join one phone's hotspot (or the same Wi-Fi).
 - The game lives on the host's phone: if the host closes it, the round ends for everyone. Short signal drops are fine: players keep retrying the host for a minute, and the host keeps a dropped player's HP and spot for 45 s.

@@ -4,7 +4,7 @@
 import {
   COLORS, MAX_PLAYERS, WEAPONS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, HEAL_HP,
   SIDEARM, SWAP_MS, RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER, DRONE, DRONE_KINDS, PRACTICE_MS, HILL,
-  droneBearing, angDiff, resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor, destination, grenadeDamage,
+  droneBearing, angDiff, resolveShot, damageAt, distance, bearing, zoneRadius, destination, grenadeDamage,
   colorClash, freeColor,
 } from './rules.js';
 
@@ -379,8 +379,9 @@ export class Referee {
     if (this.practice) {
       if (Number.isFinite(msg.heading)) this.lastAim = msg.heading;
       // Solo: anyone the camera sees is a target (damage as if 20 m away); otherwise drones.
-      if (msg.person !== true) {
-        const drone = this.droneAt(msg, w, now);
+      // Part of someone (skin, half hidden) is a target too, unless a drone is in the way.
+      const drone = msg.person === true ? null : this.droneAt(msg, w, now);
+      if (msg.person !== true && (drone || msg.part !== true)) {
         if (!drone) return reply({ hit: false, reason: this.drones.length ? 'Missed: find a drone on the radar' : 'Nobody in your crosshair', ammo: shooter.ammo });
         const dmg = Math.min(drone.hp, damageAt(w, DRONE.dist, false));
         drone.hp -= dmg;
@@ -399,39 +400,31 @@ export class Referee {
         this.dirty = true;
         return reply({ hit: true, target: K.name, drone: drone.id, kind: drone.kind || 'drone', pts: K.pts, bonus: killed ? K.bonusMs : 0, dmg, head: false, killed, dist: DRONE.dist, ammo: shooter.ammo });
       }
-      const head = msg.head === true;
+      const head = msg.person === true && msg.head === true;
       shooter.stats.hits++;
       if (head) shooter.stats.heads++;
       const dmg = damageAt(w, 20, head);
       shooter.stats.dmg += dmg;
       return reply({ hit: true, target: 'Target', dmg, head, killed: false, dist: 20, ammo: shooter.ammo });
     }
-    const hue = Number.isFinite(msg.hue) ? msg.hue : null;
-    let players = this.list();
-    if (this.teams) {
-      // A teammate's shirt in the crosshair blocks the shot; otherwise only enemies count.
-      if (hue != null && msg.person === true) {
-        const ci = nearestColor(hue, [...new Set(players.filter((q) => q.id !== shooter.id).map((q) => q.color))]);
-        const mate = ci != null && ci >= 0 && players.find((q) => q.color === ci && q.id !== shooter.id && !this.foes(shooter, q));
-        if (mate) { reply({ hit: false, reason: `Friendly: that's ${mate.name}`, ammo: shooter.ammo }); return; }
-      }
-      players = players.filter((q) => q.id === shooter.id || this.foes(shooter, q));
-    }
     const r = resolveShot({
       shooter,
       heading: msg.heading,
       person: msg.person === true,
-      hue,
-      players,
+      part: msg.part === true,
+      hue: Number.isFinite(msg.hue) ? msg.hue : null,
+      players: this.list(),
       now,
       spread: w.spread,
     });
+    // Teams: everyone counts when deciding whom the shot was at, so a teammate in front of an enemy blocks it.
+    if (r.hit && !this.foes(shooter, r.target)) { reply({ hit: false, reason: `Friendly: that's ${r.target.name}`, ammo: shooter.ammo }); return; }
     this.warnNear(shooter, msg.heading, r.hit ? r.target : null, w, now);
     if (!r.hit) { reply({ hit: false, reason: r.reason, ammo: shooter.ammo }); return; }
 
     const target = r.target;
     if (now < target.protectedUntil) { reply({ hit: false, reason: `${target.name} just respawned (protected)`, ammo: shooter.ammo }); return; }
-    const head = msg.head === true;
+    const head = msg.person === true && msg.head === true; // a headshot needs the whole person in view
     shooter.stats.hits++;
     if (head) shooter.stats.heads++;
     shooter.stats.longest = Math.max(shooter.stats.longest, Math.round(r.dist));

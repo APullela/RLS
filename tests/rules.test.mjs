@@ -24,9 +24,13 @@ assert.equal(shot({ heading: 88 }).target.id, 'e');
 assert.equal(shot({ person: false }).hit, false);
 assert.equal(shot({ heading: 200 }).hit, false);
 assert.equal(shot({ heading: null }).hit, false);
-assert.equal(shot({ hue: 228 }).hit, false, 'blue shirt seen but blue player is east');
+// A colour that doesn't fit (shadow, skin, a jacket over the shirt) no longer cancels a clear GPS hit
+assert.equal(shot({ hue: 228 }).target.id, 'n', 'blue read, but the only player that way is north: GPS decides');
+assert.equal(shot({ hue: 228 }).by, 'gps');
 assert.equal(shot({ hue: 120 }).target.id, 'n');
-assert.equal(shot({ hue: 30 }).hit, false, 'orange is nobody');
+assert.equal(shot({ hue: 120 }).by, 'gps+colour');
+assert.equal(shot({ hue: 30 }).target.id, 'n', 'orange is nobody: GPS decides');
+assert.equal(shot({ hue: 30, heading: 200 }).hit, false, 'still nobody that way');
 
 // Two players in the same direction: colour decides, no colour = miss
 const two = (o) => resolveShot({ shooter: me, now, players: [me, north, north2], person: true, heading: 2, hue: null, ...o });
@@ -65,5 +69,36 @@ const crowd = [0, 70, 145, 215, 290].map(colorOf);
 assert.equal(Math.min(...crowd.map((c) => angDiff(COLORS[freeColor(crowd)].hue, COLORS[c].hue))), 35, 'no room left: the widest gap');
 const orange = P('o', colorOf(30), at(40, 0));
 assert.equal(resolveShot({ shooter: me, now, players: [me, orange, east], person: true, heading: 0, hue: 26 }).target.id, 'o', 'a custom orange shirt is read as that player');
+
+// Part of someone (skin, half hidden): GPS alone, a little stricter, and never by colour
+// north is 40 m away: allowance 15 + atan(10/40) = 29°
+assert.equal(shot({ person: false, part: true }).target.id, 'n', 'only an arm showing: the one player that way');
+assert.equal(shot({ person: false, part: true }).by, 'gps');
+assert.equal(shot({ person: false, part: true, hue: 228 }).target.id, 'n', 'part shots ignore colour');
+assert.equal(shot({ heading: 25 }).target.id, 'n');
+assert.equal(shot({ heading: 25, person: false, part: true }).hit, false, 'part needs the aim within 3/4 of the allowance');
+assert.equal(shot({ heading: 20, person: false, part: true }).target.id, 'n');
+assert.equal(shot({ heading: 200, person: false, part: true }).reason, 'No player in that direction');
+assert.match(two({ person: false, part: true }).reason, /only part of them/, 'two players that way: part can\'t tell which');
+assert.equal(shot({ person: false, part: false }).reason, 'Nobody in your crosshair');
+
+// The shirt names a player a little further off than GPS allows (their GPS or your compass is out)
+assert.equal(shot({ heading: 45 }).hit, false, 'no colour: nobody within the allowance');
+assert.equal(shot({ heading: 45, hue: 125 }).target.id, 'n', 'green read: north is 45° off, inside twice the allowance');
+assert.equal(shot({ heading: 45, hue: 125 }).by, 'colour+gps');
+assert.equal(shot({ heading: 45, hue: 228 }).target.id, 'e', 'blue read: east is 45° off');
+assert.equal(shot({ heading: 300, hue: 125 }).hit, false, 'green read, but north is 60° off: too far even so');
+assert.equal(shot({ heading: 305, hue: 125 }).target.id, 'n');
+assert.equal(shot({ heading: 70, hue: 125 }).target.id, 'e', 'green read, but east is 20° off and north 70°: GPS');
+assert.equal(shot({ heading: 45, hue: 125, person: false, part: true }).hit, false, 'part shots never use colour');
+// GPS first: a clear GPS hit beats a colour that names someone further off
+const green50 = P('g', GREEN, at(40 * Math.cos(50 * Math.PI / 180), 40 * Math.sin(50 * Math.PI / 180)));
+const blue90 = P('b9', BLUE, at(0, 40));
+assert.equal(resolveShot({ shooter: me, now, players: [me, green50, blue90], person: true, heading: 85, hue: 125 }).target.id, 'b9', 'green read 35° off, blue player 5° off: GPS');
+// Miss reasons for crowds
+assert.match(two({ hue: 228 }).reason, /isn't one of theirs/);
+assert.match(two({ hue: null }).reason, /couldn't read/);
+const cyanN = P('cn', CYAN, at(40, 0)), blueN = P('bn', BLUE, at(40, 3));
+assert.match(resolveShot({ shooter: me, now, players: [me, cyanN, blueN], person: true, heading: 2, hue: 208 }).reason, /between two players/);
 
 console.log('all rules tests passed');

@@ -154,19 +154,29 @@ export function aimAllowance(dist, accA, accB, spread = 0) {
 
 const miss = (reason) => ({ hit: false, reason });
 
+export const CLEAR_DEG = 20;  // GPS alone picks a player only when they are this much nearer the aim than the next
+export const PART_AIM = 0.75; // only part of someone showing: GPS alone, within this share of the usual allowance
+export const WIDE_AIM = 2;    // a shirt colour that names a player lets the aim be this many times further off...
+export const WIDE_MAX = 70;   // ...but never more than this many degrees
+
 /**
  * Decide a shot. Every input comes from sensors, never from the player:
  *  - person: did the shooter's camera see a person under the crosshair?
+ *  - part: if not, did it see part of one (skin, or someone half hidden)? GPS alone decides those.
  *  - hue: dominant shirt hue of that person, or null if no clear colour
  *  - heading: compass direction the shooter's camera faced when they fired
  * players: [{ id, color, alive, connected, pos: { lat, lon, acc, t } }]
+ *
+ * In order: a shirt colour that names a player GPS puts that way; else the one player GPS clearly
+ * puts nearest the aim, whatever colour the camera read (a shirt in shadow, skin, a jacket);
+ * else a shirt colour that names a player a little further off than GPS alone allows.
  */
-export function resolveShot({ shooter, heading, person, hue, players, now, staleMs = STALE_MS, spread = 0 }) {
-  if (!person) return miss('Nobody in your crosshair');
+export function resolveShot({ shooter, heading, person, part = false, hue, players, now, staleMs = STALE_MS, spread = 0 }) {
+  if (!person && !part) return miss('Nobody in your crosshair');
   if (typeof heading !== 'number' || !Number.isFinite(heading)) return miss('No compass reading');
   if (!shooter.pos || now - shooter.pos.t > staleMs) return miss('Waiting for your GPS');
 
-  const cands = players
+  const live = players
     .filter(p => p.id !== shooter.id && p.alive && p.connected && p.pos && now - p.pos.t <= staleMs)
     .map(p => {
       const d = distance(shooter.pos, p.pos);
@@ -176,25 +186,27 @@ export function resolveShot({ shooter, heading, person, hue, players, now, stale
         allow: aimAllowance(d, shooter.pos.acc, p.pos.acc, spread),
       };
     })
-    .filter(c => c.diff <= c.allow)
     .sort((a, b) => a.diff - b.diff);
+  const cands = live.filter(c => c.diff <= c.allow * (person ? 1 : PART_AIM));
+  const hit = (c, by) => ({ hit: true, target: c.p, dist: c.dist, by });
+
+  // The shirt colour of the person in the crosshair, if it is clearly one player's.
+  const read = person && typeof hue === 'number' && Number.isFinite(hue);
+  const allowed = [...new Set(players.filter(p => p.id !== shooter.id).map(p => p.color))];
+  const ci = read ? nearestColor(hue, allowed) : null;
+  const named = ci != null && ci >= 0 ? ci : null;
+
+  const match = named != null && cands.find(c => c.p.color === named);
+  if (match) return hit(match, 'gps+colour');
+  if (cands.length === 1 || (cands.length > 1 && cands[1].diff - cands[0].diff >= CLEAR_DEG)) return hit(cands[0], 'gps');
+  // Their GPS (or your compass) is further out than it says, but the camera sees their shirt.
+  const wide = named != null && live.find(c => c.p.color === named && c.diff <= Math.min(WIDE_MAX, c.allow * WIDE_AIM));
+  if (wide) return hit(wide, 'colour+gps');
 
   if (!cands.length) return miss('No player in that direction');
-
-  const allowed = [...new Set(players.filter(p => p.id !== shooter.id).map(p => p.color))];
-  const ci = typeof hue === 'number' && Number.isFinite(hue) ? nearestColor(hue, allowed) : null;
-  if (ci !== null) {
-    if (ci === -1) return miss("That shirt colour isn't a player's");
-    const match = cands.find(c => c.p.color === ci);
-    if (!match) return miss(`No ${COLORS[ci].name} player in that direction`);
-    return { hit: true, target: match.p, dist: match.dist, by: 'gps+colour' };
-  }
-
-  // No readable (or an in-between) shirt colour: GPS alone, only when one player is clearly the one aimed at.
-  if (cands.length === 1 || cands[1].diff - cands[0].diff >= 20) {
-    return { hit: true, target: cands[0].p, dist: cands[0].dist, by: 'gps' };
-  }
-  return miss("Too close to call: couldn't read a shirt colour");
+  if (!person) return miss('Too close to call: only part of them showed');
+  if (!read) return miss("Too close to call: couldn't read a shirt colour");
+  return miss(ci === null ? "Too close to call: the shirt colour is between two players'" : "Too close to call: the shirt colour isn't one of theirs");
 }
 
 /** Zone radius at time now, shrinking linearly from r0 to r1 between t0 and t1. */

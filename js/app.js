@@ -694,18 +694,20 @@ $('#aimTestBtn').addEventListener('click', async () => {
   $('#aimTest').hidden = false;
   document.body.classList.add('aimtest');
   while (aimTesting) {
-    let r = { person: false, hue: null, head: false };
+    let r = { person: false, part: false, hue: null, head: false };
     try { r = await analyzeFrame(video); } catch { /* keep going */ }
     $('#aimTest').classList.toggle('locked', r.person);
-    $('#atPerson').textContent = r.person ? (r.head ? 'Person: on the head' : 'Person in your sights') : 'No person under the crosshair';
+    $('#aimTest').classList.toggle('part', !r.person && r.part);
+    $('#atPerson').textContent = r.person ? (r.head ? 'Person: on the head' : 'Person in your sights')
+      : r.part ? 'Part of someone (skin, or half hidden): GPS decides who' : 'No person under the crosshair';
     let colour = '';
     if (r.person) {
-      if (r.hue == null) colour = 'Shirt colour: not clear (plain, bright colours work best)';
+      if (r.hue == null) colour = 'Shirt colour: not clear, so GPS decides who (plain, bright colours work best)';
       else {
         const near = colorOf(r.hue);
         const ci = nearestColor(r.hue, [...new Set((view?.players || []).map((p) => p.color))]);
         const owner = ci != null && ci >= 0 ? view.players.find((p) => p.color === ci) : null;
-        const whose = owner ? ` = ${esc(owner.name)}` : ci === null ? " (between two players' colours)" : ' (nobody has this colour)';
+        const whose = owner ? ` = ${esc(owner.name)}` : ci === null ? " (between two players' colours: GPS decides)" : ' (nobody has this colour: GPS decides)';
         colour = `<span class="at-swatch" style="background:${COLORS[near].hex}"></span>Shirt reads ${COLORS[near].name}${whose}`;
       }
     }
@@ -726,7 +728,7 @@ $('#atClose').addEventListener('click', () => {
 const fireBtn = $('#fireBtn');
 let trigger = false;
 let lastFire = 0, swapUntil = 0;
-let lock = { person: false, hue: null, head: false, t: 0 };
+let lock = { person: false, part: false, hue: null, head: false, t: 0 };
 
 fireBtn.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -779,9 +781,9 @@ async function fire() {
   // Fast weapons use the continuous lock check; slow ones look again to be sure.
   let r = lock;
   if (now - lock.t > 350) {
-    try { r = await analyzeFrame(video, digital); } catch { r = { person: false, hue: null, head: false }; }
+    try { r = await analyzeFrame(video, digital); } catch { r = { person: false, part: false, hue: null, head: false }; }
   }
-  net.toHost({ t: 'shot', heading, pitch: sensors.pitch, person: r.person, hue: r.hue, head: r.head });
+  net.toHost({ t: 'shot', heading, pitch: sensors.pitch, person: r.person, part: r.part, hue: r.hue, head: r.head });
   if (kit.ammo <= 0) setTimeout(reload, 250);
 }
 
@@ -988,6 +990,7 @@ async function runLockLoop() {
       showTarget(r);
       const c = $('#crosshair');
       c.classList.toggle('locked', r.person);
+      c.classList.toggle('partlock', !r.person && r.part); // part of someone: GPS decides who
       document.body.classList.toggle('locked-on', r.person);
       c.classList.toggle('headlock', r.person && r.head);
     } catch { /* ignore */ }

@@ -91,6 +91,21 @@ const north = { heading: 0, person: true, hue: null };
   g.ref.handle('H', { t: 'shot', ...north }); // too soon: ignored
   assert.equal(g.p('A').hp, hp1);
   assert.equal(g.p('H').ammo, rifle.mag - 1);
+  // Hiding with only an arm or face showing: the camera sees part of someone, GPS says it's A
+  g.advance(rifle.fireMs);
+  g.ref.handle('H', { t: 'shot', heading: 0, person: false, part: true, hue: null, head: true });
+  assert.equal(g.last('H', 'shot').hit, true, 'part of A, GPS decides');
+  assert.equal(g.last('H', 'shot').head, false, 'no headshot without the whole person');
+  assert.equal(g.p('A').hp, hp1 - damageAt(rifle, 30));
+  // A shirt in deep shadow read as some other colour: GPS still says A
+  g.advance(rifle.fireMs);
+  g.ref.handle('H', { t: 'shot', heading: 0, person: true, hue: 200 });
+  assert.equal(g.last('H', 'shot').hit, true, 'a colour nobody wears no longer cancels the hit');
+  assert.equal(g.p('A').hp, hp1 - 2 * damageAt(rifle, 30));
+  g.advance(rifle.fireMs);
+  g.ref.handle('H', { t: 'shot', heading: 90, person: false, part: true, hue: null });
+  assert.equal(g.last('H', 'shot').hit, false, 'part of someone, but no player that way');
+  g.p('H').ammo = rifle.mag - 1;
 
   // empty the magazine
   for (let i = 0; i < rifle.mag + 3; i++) { g.advance(rifle.fireMs); g.ref.handle('H', { t: 'shot', heading: 180, person: true, hue: null }); }
@@ -248,6 +263,18 @@ const north = { heading: 0, person: true, hue: null };
   g.advance(2000);
   g.ref.handle('H', { t: 'shot', heading: 90, person: true, hue: null });
   assert.equal(g.last('H', 'shot').hit, false);
+  assert.match(g.last('H', 'shot').reason, /Friendly: that's B/, 'GPS says it is B');
+  // Only part of B showing: GPS still says B, still blocked
+  g.advance(2000);
+  g.ref.handle('H', { t: 'shot', heading: 90, person: false, part: true, hue: null });
+  assert.match(g.last('H', 'shot').reason, /Friendly: that's B/);
+  // A shirt colour that names an enemy who isn't that way doesn't beat GPS either
+  g.advance(2000);
+  g.ref.handle('H', { t: 'shot', heading: 90, person: true, hue: COLORS_HUE(g.p('A').color) });
+  assert.match(g.last('H', 'shot').reason, /Friendly: that's B/);
+  assert.equal(g.p('A').hp, 100);
+  assert.equal(g.p('B').hp, 100);
+  g.p('H').ammo = WEAPONS.sniper.mag; // a fresh magazine: the sniper holds only 4
   // A (enemy, north) and C (enemy, south)
   g.advance(2000);
   g.ref.handle('H', { t: 'shot', ...north, head: true });
@@ -258,6 +285,32 @@ const north = { heading: 0, person: true, hue: null };
   assert.equal(g.ref.phase, 'over');
   assert.equal(g.ref.winnerTeam, 0, 'Alpha wins');
   assert.equal(g.ref.publicState().winnerTeam, 0);
+}
+
+// Teams: a teammate GPS puts in front of an enemy blocks the shot; one too close to tell apart is a miss
+{
+  const g = setup({ players: ['H', 'A', 'B', 'C'] });
+  g.ref.handle('H', { t: 'settings', teams: 2 });
+  g.ref.handle('H', { t: 'start' }); g.advance(20000);
+  assert.equal(g.p('B').team, g.p('H').team);
+  const toward = (deg, m) => at(m * Math.cos(deg * Math.PI / 180), m * Math.sin(deg * Math.PI / 180));
+  const place = (id, pos) => { g.p(id).pos = { ...pos, t: g.now }; }; // (a teleport the referee would refuse)
+  place('B', toward(0, 20));  // teammate dead ahead
+  place('A', toward(25, 33)); // enemy just behind and to the right
+  g.advance(1000);
+  g.ref.handle('H', { t: 'shot', heading: 0, person: true, hue: null });
+  assert.match(g.last('H', 'shot').reason, /Friendly: that's B/, 'B is the one ahead');
+  g.advance(1000);
+  g.ref.handle('H', { t: 'shot', heading: 0, person: true, hue: COLORS_HUE(g.p('A').color) });
+  assert.equal(g.last('H', 'shot').hit, true, "A's shirt in the crosshair: A");
+  assert.equal(g.last('H', 'shot').target, 'A');
+  place('A', toward(8, 33));  // now right behind B
+  g.advance(1000);
+  const hpA = g.p('A').hp;
+  g.ref.handle('H', { t: 'shot', heading: 3, person: true, hue: null });
+  assert.match(g.last('H', 'shot').reason, /Too close to call/, 'teammate and enemy together, no colour: no shot');
+  assert.equal(g.p('A').hp, hpA);
+  assert.equal(g.p('B').hp, 100);
 }
 
 // Grenades: land where aimed, warn, hurt by distance, no team damage, half self damage
@@ -340,6 +393,14 @@ const north = { heading: 0, person: true, hue: null };
   ref.drones = []; // no practice drone in the way of the deliberate miss
   ref.handle('me', { t: 'shot', heading: 0, person: false });
   assert.equal(out.filter((m) => m.t === 'shot').at(-1).hit, false);
+  // Part of someone (skin, half hidden) is a target too, but never a headshot
+  t += 1000;
+  ref.handle('me', { t: 'shot', heading: 0, person: false, part: true, head: true });
+  const pr = out.filter((m) => m.t === 'shot').at(-1);
+  assert.equal(pr.hit, true, 'part of a person is a practice target');
+  assert.equal(pr.target, 'Target');
+  assert.equal(pr.head, false);
+  assert.equal(pr.dmg, damageAt(WEAPONS.pistol, 20, false));
   t += 60000; ref.tick();
   assert.equal(ref.phase, 'playing', 'practice keeps going for its round');
   t += 30000; ref.tick();
