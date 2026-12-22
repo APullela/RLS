@@ -323,8 +323,13 @@ const north = { heading: 0, person: true, hue: null };
   t += 30000; ref.tick();
   assert.equal(ref.phase, 'over', 'the drone hunt round ends on time');
   assert.equal(ref.winner, 'me');
+  ref.handle('me', { t: 'rematch' });
+  assert.equal(ref.phase, 'scatter', 'Play again starts another hunt at once');
+  assert.equal(ref.players.get('me').stats.kills, 0);
+  t += 120000; ref.tick(); ref.tick();
+  assert.equal(ref.phase, 'over');
   ref.handle('me', { t: 'again' });
-  assert.equal(ref.phase, 'lobby', 'and can be played again');
+  assert.equal(ref.phase, 'lobby', 'and can go back to the lobby');
 }
 
 // Practice drones: appear once the fight starts, go down to shots at their bearing and height, fly off if ignored
@@ -613,4 +618,33 @@ console.log('all referee tests passed');
   gg.advance(20000);
   gg.ref.handle('H', { t: 'swap' });
   assert.equal(gg.p('H').weapon, GUN_ORDER[0], 'gun game sets the weapon');
+}
+
+// Rematch: straight into another round with the same players and settings
+{
+  const g = setup();
+  const playRound = () => {
+    g.ref.handle('H', { t: 'start' });
+    g.advance(20000);
+    for (let i = 0; i < 12 && g.p('A').alive; i++) { g.advance(WEAPONS.rifle.fireMs + 50); g.ref.handle('H', { t: 'shot', ...north }); }
+  };
+  playRound();
+  assert.equal(g.ref.phase, 'over');
+  g.ref.handle('A', { t: 'rematch' });
+  assert.equal(g.ref.phase, 'over', 'only the host calls a rematch');
+  g.ref.handle('H', { t: 'rematch' });
+  assert.equal(g.ref.phase, 'scatter');
+  assert.equal(g.p('A').alive, true);
+  assert.equal(g.p('A').hp, 100);
+  assert.equal(g.p('H').stats.kills, 0, 'fresh stats');
+  assert.equal(g.p('H').wins, 1, 'session wins carry on');
+  assert.equal(g.last('A', 'state').phase, 'scatter', 'players go straight to the new round');
+  g.advance(20000);
+  for (let i = 0; i < 12 && g.p('A').alive; i++) { g.advance(WEAPONS.rifle.fireMs + 50); g.ref.handle('H', { t: 'shot', ...north }); }
+  assert.equal(g.ref.phase, 'over');
+  assert.equal(g.p('H').wins, 2);
+  g.ref.handle('A', { t: 'ready', ok: false });
+  g.ref.handle('H', { t: 'rematch' });
+  assert.equal(g.ref.phase, 'lobby', "someone isn't ready: wait in the lobby");
+  assert.equal(g.last('A', 'state').phase, 'lobby');
 }

@@ -185,15 +185,13 @@ export class Referee {
       case 'remove': return isHost ? this.remove(msg.id) : undefined;
       case 'again':
         if (!isHost || this.phase !== 'over') return;
-        this.phase = 'lobby';
-        this.winner = null; this.winnerTeam = null; this.zone = null; this.endsAt = 0; this.drops = [];
-        for (const q of this.list()) if (!q.connected) this.players.delete(q.id);
-        this.list().forEach((q) => {
-          if (q.pick) q.weapon = q.pick; // gun game swapped weapons: give back each player's own choice
-          q.level = 0;
-          this.freshLife(q); this.resetStats(q); this.sendKit(q);
-        });
+        this.toLobby();
         this.push();
+        return;
+      case 'rematch': // straight into another round with the same players and settings
+        if (!isHost || this.phase !== 'over') return;
+        this.toLobby();
+        if (!this.start(now)) this.push(); // someone isn't ready: wait in the lobby instead
         return;
       case 'team':
         if (!p || this.phase !== 'lobby' || !this.teams) return;
@@ -240,11 +238,24 @@ export class Referee {
     p.pos = next;
   }
 
+  /** Back to the lobby after a round: departed players go, everyone else gets their own weapon back. */
+  toLobby() {
+    this.phase = 'lobby';
+    this.winner = null; this.winnerTeam = null; this.zone = null; this.endsAt = 0; this.drops = [];
+    for (const q of this.list()) if (!q.connected) this.players.delete(q.id);
+    this.list().forEach((q) => {
+      if (q.pick) q.weapon = q.pick; // gun game swapped weapons: give back each player's own choice
+      q.level = 0;
+      this.freshLife(q); this.resetStats(q); this.sendKit(q);
+    });
+  }
+
+  /** Starts a round if everyone is ready; says whether it did. */
   start(now) {
-    if (this.phase !== 'lobby') return;
+    if (this.phase !== 'lobby') return false;
     const ps = this.list();
-    if (ps.length < (this.practice ? 1 : 2) || ps.some((q) => !q.ready)) return;
-    if (this.teams && new Set(ps.map((q) => q.team)).size < 2) return;
+    if (ps.length < (this.practice ? 1 : 2) || ps.some((q) => !q.ready)) return false;
+    if (this.teams && new Set(ps.map((q) => q.team)).size < 2) return false;
     ps.forEach((q) => {
       q.level = 0;
       if (this.gunGame) q.weapon = GUN_ORDER[0];
@@ -272,6 +283,7 @@ export class Referee {
       }
     }
     this.push();
+    return true;
   }
 
   reload(p, now) {

@@ -316,6 +316,7 @@ $('#teamBtn').addEventListener('click', () => net.toHost({ t: 'team' }));
 $('#leaveBtn').addEventListener('click', leave);
 $('#exitBtn').addEventListener('click', leave);
 $('#againBtn').addEventListener('click', () => net.toHost({ t: 'again' }));
+$('#rematchBtn').addEventListener('click', () => net.toHost({ t: 'rematch' }));
 
 let leaving = false;
 function leave() {
@@ -821,6 +822,7 @@ function showCam(fig, img, caption) {
 
 function clearKillCams() {
   myTags = [];
+  renderMyTags();
   card = null;
   for (const id of ['#deadCam', '#finalCam']) { $(id).hidden = true; $(id).querySelector('img').removeAttribute('src'); }
   $('#deadOverlay').classList.remove('has-cam');
@@ -1387,6 +1389,8 @@ function renderPracticeResults() {
     rows: [{ name: 'Accuracy', cells: [`${acc}%`] }, { name: 'Hits', cells: [`${st.hits} of ${st.shots}`] }],
   });
   $('#againBtn').hidden = false;
+  $('#rematchBtn').hidden = false;
+  $('#rematchBtn').innerHTML = iconLabel('respawn', 'Play again');
   $('#waitHost').hidden = true;
 }
 
@@ -1460,6 +1464,8 @@ function renderResults() {
   $('#awards').innerHTML = awards.map(([title, p, fmt]) => `<div class="award"><i>${icon(AWARD_ICON[title])}</i><div><b>${title}</b><span>${esc(p.name)}</span> <span class="hint">${fmt(p)}</span></div></div>`).join('');
   renderMyTags();
   $('#againBtn').hidden = !net.isHost;
+  $('#rematchBtn').hidden = !net.isHost;
+  $('#rematchBtn').innerHTML = iconLabel('respawn', 'Rematch');
   $('#waitHost').hidden = net.isHost;
 }
 
@@ -1488,10 +1494,12 @@ function onServerMsg(msg) {
           screen.orientation?.lock?.('portrait').catch(() => {}); // only allowed when installed or fullscreen
           if (!localStorage.getItem('camtag-tips')) $('#tips').classList.remove('hidden');
         }
-        if (prev === 'lobby' && msg.phase === 'scatter') { vibrate([60, 40, 60]); sfx.beep(); clearKillCams(); if (!msg.practice) say('Spread out'); }
-        if (prev !== 'over' && msg.phase === 'over') {
-          const won = msg.settings.teams === 2 ? msg.winnerTeam === mine()?.team : msg.winner === me.id;
-          won ? sfx.streak() : sfx.out();
+        if (msg.phase === 'scatter' && (prev === 'lobby' || prev === 'over')) { // a new round (straight from the last one on a rematch)
+          me.wasAlive = true; lastCountdown = null; scanData = null;
+          vibrate([60, 40, 60]); sfx.beep(); clearKillCams();
+          if (!msg.practice) say('Spread out');
+        }
+        if (prev !== 'over' && msg.phase === 'over') { // the round-end sounds come from roundEndSound()
           trigger = false;
           if (zoom > 1) setZoom(1);
         }
