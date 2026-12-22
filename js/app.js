@@ -1,5 +1,5 @@
 import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, distance, bearing, zoneRadius, nearestColor } from './rules.js';
-import { Referee, SETTINGS, TIMEOUT_MS } from './referee.js';
+import { Referee, SETTINGS, TIMEOUT_MS, TEAMS } from './referee.js';
 import { sensors, compassLabel } from './sensors.js';
 import { analyzeFrame } from './vision.js';
 import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint } from './permissions.js';
@@ -217,6 +217,7 @@ $('#shareBtn').addEventListener('click', async () => {
 });
 
 $('#startBtn').addEventListener('click', () => net.toHost({ t: 'start' }));
+$('#teamBtn').addEventListener('click', () => net.toHost({ t: 'team' }));
 $('#leaveBtn').addEventListener('click', leave);
 $('#exitBtn').addEventListener('click', leave);
 $('#againBtn').addEventListener('click', () => net.toHost({ t: 'again' }));
@@ -273,6 +274,7 @@ const SETTING_LABEL = {
   minutes: ['Time limit', (v) => `${v} min`],
   zone: ['Zone size', (v) => `${v} m`],
   scatter: ['Spread-out time', (v) => `${v} s`],
+  teams: ['Teams', (v) => (v ? 'Alpha vs Bravo' : 'Free for all')],
 };
 
 function renderSettings() {
@@ -320,21 +322,27 @@ function renderLobby() {
   }
 
   $('#squadCount').textContent = `${players.length}/6`;
-  $('#playerList').innerHTML = players.map((p) => `
-    <li>
+  const teams = view.settings.teams === 2;
+  $('#teamBtn').hidden = !teams;
+  if (teams && m) $('#teamBtn').textContent = `Switch to ${TEAMS[m.team ? 0 : 1].name}`;
+  const order = teams ? [...players].sort((a, b) => a.team - b.team) : players;
+  $('#playerList').innerHTML = order.map((p) => `
+    <li${teams ? ` class="team" style="--tc:${TEAMS[p.team].hex}"` : ''}>
       <span class="dot" style="--c:${COLORS[p.color].hex}"></span>
-      <span class="pname">${esc(p.name)}${p.host ? ' <em>host</em>' : ''}${p.id === me.id ? ' <em>you</em>' : ''}</span>
+      <span class="pname">${esc(p.name)}${p.host ? ' <em>host</em>' : ''}${p.id === me.id ? ' <em>you</em>' : ''}${teams ? ` <em class="tn">${TEAMS[p.team].name}</em>` : ''}</span>
       <span class="pw">${WEAPONS[p.weapon].name}</span>
       <span class="pstate ${p.ready ? 'ok' : ''}">${p.ready ? 'Ready' : 'Setting up'}</span>
     </li>`).join('');
 
   if (net.isHost) {
     const notReady = players.filter((p) => !p.ready).length;
-    $('#startBtn').disabled = players.length < 2 || notReady > 0;
+    const oneTeam = teams && new Set(players.map((p) => p.team)).size < 2;
+    $('#startBtn').disabled = players.length < 2 || notReady > 0 || oneTeam;
     setMsg($('#lobbyMsg'),
       players.length < 2 ? 'Waiting for at least one more player…'
         : notReady ? `Waiting for ${notReady} player${notReady > 1 ? 's' : ''} to finish setting up…`
-          : 'Everyone is ready.');
+          : oneTeam ? 'Both teams need at least one player.'
+            : 'Everyone is ready.');
   } else {
     setMsg($('#lobbyMsg'), 'Waiting for the host to start…');
   }
@@ -697,9 +705,16 @@ function renderGame() {
   $('#zoomBtn').hidden = w.zoom <= 1;
   if (w.zoom <= 1 && zoom > 1) setZoom(1);
 
+  const teams = view.settings.teams === 2;
+  $('#meChip').style.boxShadow = teams ? `0 0 0 3px ${TEAMS[m.team].hex}` : '';
   $('#scoreList').innerHTML = players
     .filter((p) => p.id !== me.id)
-    .map((p) => `<li class="${p.alive ? '' : 'dead'}"><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${esc(p.name)} <b>${p.alive ? p.hp : p.connected ? 'DOWN' : 'LEFT'}</b></li>`)
+    .sort((a, b) => (teams ? (a.team === m.team) - (b.team === m.team) : 0))
+    .map((p) => {
+      const mate = teams && p.team === m.team;
+      const status = p.away ? 'AWAY' : p.alive ? p.hp : p.connected ? 'DOWN' : 'LEFT';
+      return `<li class="${p.alive ? '' : 'dead'} ${mate ? 'mate' : ''}"${teams ? ` style="--tc:${TEAMS[p.team].hex}"` : ''}><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${mate ? '◆ ' : ''}${esc(p.name)} <b>${status}</b></li>`;
+    })
     .join('');
 
   const over = view.phase === 'over';
@@ -720,8 +735,14 @@ function renderGame() {
 function renderResults() {
   const players = view.players;
   const w = players.find((p) => p.id === view.winner);
-  $('#overKicker').textContent = `${MODES[view.settings.mode].name} · round over`;
-  $('#winnerText').textContent = w ? (w.id === me.id ? 'Victory!' : `${w.name} wins`) : 'Draw';
+  const teams = view.settings.teams === 2;
+  $('#overKicker').textContent = `${MODES[view.settings.mode].name}${teams ? ' · teams' : ''} · round over`;
+  if (teams) {
+    const wt = view.winnerTeam;
+    $('#winnerText').textContent = wt == null ? 'Draw' : wt === mine()?.team ? 'Victory!' : `Team ${TEAMS[wt].name} wins`;
+  } else {
+    $('#winnerText').textContent = w ? (w.id === me.id ? 'Victory!' : `${w.name} wins`) : 'Draw';
+  }
   const acc = (p) => (p.stats.shots ? Math.round((p.stats.hits / p.stats.shots) * 100) : 0);
   const ranked = [...players].sort((a, b) =>
     (b.id === view.winner) - (a.id === view.winner) || b.stats.kills - a.stats.kills || a.stats.deaths - b.stats.deaths || b.stats.dmg - a.stats.dmg);
@@ -767,7 +788,7 @@ function onServerMsg(msg) {
         if (document.body.dataset.screen !== 'game') { show('game'); runLockLoop(); renderAmmo(); }
         if (prev === 'lobby' && msg.phase === 'scatter') { vibrate([60, 40, 60]); sfx.beep(); }
         if (prev !== 'over' && msg.phase === 'over') {
-          const won = msg.winner === me.id;
+          const won = msg.settings.teams === 2 ? msg.winnerTeam === mine()?.team : msg.winner === me.id;
           won ? sfx.streak() : sfx.out();
           trigger = false;
           if (zoom > 1) setZoom(1);

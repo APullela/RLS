@@ -4,8 +4,10 @@
 import {
   COLORS, MAX_PLAYERS, WEAPONS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, HEAL_HP,
   RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS,
-  resolveShot, damageAt, distance, bearing, zoneRadius,
+  resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor,
 } from './rules.js';
+
+export const TEAMS = [{ name: 'Alpha', hex: '#ff9f0a' }, { name: 'Bravo', hex: '#64d2ff' }];
 
 const TIMEOUT_MS = 15000;   // a silent player is treated as gone
 const MAX_SPEED = 15;       // m/s; faster GPS jumps are ignored as spoofing or glitches
@@ -18,6 +20,7 @@ const SETTINGS = {
   minutes: [5, 10, 15],
   zone: [100, 200, 400],
   scatter: [10, 20, 30],
+  teams: [0, 2],
 };
 
 const STREAKS = { 2: 'Double kill', 3: 'Triple kill: scan unlocked', 4: 'Rampage', 5: 'Unstoppable' };
@@ -29,12 +32,13 @@ export class Referee {
     this.broadcast = broadcast;
     this.now = now;
     this.players = new Map();
-    this.settings = { mode: 'elim', hp: 100, minutes: 10, zone: 200, scatter: 20 };
+    this.settings = { mode: 'elim', hp: 100, minutes: 10, zone: 200, scatter: 20, teams: 0 };
     this.phase = 'lobby';      // lobby -> scatter -> playing -> over
     this.phaseEnds = 0;        // scatter end
     this.endsAt = 0;           // time limit (dm, br)
     this.zone = null;
     this.winner = null;
+    this.winnerTeam = null;
     this.lastZoneTick = 0;
     this.dirty = false;
   }
@@ -45,6 +49,19 @@ export class Referee {
   weapon(p) { return WEAPONS[p.weapon] || WEAPONS[DEFAULT_WEAPON]; }
   feed(text) { this.broadcast({ t: 'feed', text }); }
   announce(id, text, kind = 'info') { this.send(id, { t: 'announce', text, kind }); }
+  get teams() { return this.settings.teams === 2; }
+  foes(a, b) { return a.id !== b.id && (!this.teams || a.team !== b.team); }
+
+  /** The team with fewer players (ties go to Alpha). */
+  smallerTeam(except = null) {
+    const n = [0, 0];
+    for (const q of this.list()) if (q !== except) n[q.team || 0]++;
+    return n[1] < n[0] ? 1 : 0;
+  }
+
+  balanceTeams() {
+    this.list().forEach((q, i) => { q.team = i % 2; });
+  }
 
   freshLife(p) {
     p.hp = this.settings.hp;
@@ -72,10 +89,11 @@ export class Referee {
       endsAt: this.endsAt,
       zone: this.zone,
       winner: this.winner,
+      winnerTeam: this.winnerTeam,
       serverNow: this.now(),
       // No positions: nobody's phone learns where the others are.
       players: this.list().map((p) => ({
-        id: p.id, name: p.name, color: p.color, weapon: p.weapon,
+        id: p.id, name: p.name, color: p.color, weapon: p.weapon, team: p.team,
         hp: p.hp, alive: p.alive, connected: p.connected, away: !p.connected && p.goneSince > 0, ready: p.ready,
         respawnAt: p.respawnAt, protectedUntil: p.protectedUntil, healing: p.healUntil > 0,
         stats: p.stats, host: p.id === this.hostId,
@@ -127,9 +145,11 @@ export class Referee {
         return;
       case 'settings': {
         if (!isHost || this.phase !== 'lobby') return;
+        const hadTeams = this.teams;
         for (const [k, allowed] of Object.entries(SETTINGS)) {
           if (k in msg && allowed.includes(msg[k])) this.settings[k] = msg[k];
         }
+        if (this.teams && !hadTeams) this.balanceTeams();
         this.list().forEach((q) => { q.hp = this.settings.hp; });
         this.push();
         return;
@@ -138,9 +158,14 @@ export class Referee {
       case 'again':
         if (!isHost || this.phase !== 'over') return;
         this.phase = 'lobby';
-        this.winner = null; this.zone = null; this.endsAt = 0;
+        this.winner = null; this.winnerTeam = null; this.zone = null; this.endsAt = 0;
         for (const q of this.list()) if (!q.connected) this.players.delete(q.id);
         this.list().forEach((q) => { this.freshLife(q); this.resetStats(q); this.sendKit(q); });
+        this.push();
+        return;
+      case 'team':
+        if (!p || this.phase !== 'lobby' || !this.teams) return;
+        p.team = p.team ? 0 : 1;
         this.push();
         return;
       case 'reload': if (p) this.reload(p, now); return;
@@ -160,7 +185,7 @@ export class Referee {
     const color = COLORS.findIndex((_, i) => !used.has(i));
     const name = String(msg.name || 'Player').replace(/\s+/g, ' ').trim().slice(0, 16) || 'Player';
     const weapon = WEAPONS[msg.weapon] ? msg.weapon : DEFAULT_WEAPON;
-    const p = { id: from, token, name, color, weapon, connected: true, goneSince: 0, ready: false, lastSeen: now, lastShot: 0, pos: null };
+    const p = { id: from, token, name, color, weapon, team: this.smallerTeam(), connected: true, goneSince: 0, ready: false, lastSeen: now, lastShot: 0, pos: null };
     this.freshLife(p); this.resetStats(p);
     this.players.set(from, p);
     if (from !== this.hostId) this.feed(`${name} joined`);
@@ -184,8 +209,10 @@ export class Referee {
     if (this.phase !== 'lobby') return;
     const ps = this.list();
     if (ps.length < 2 || ps.some((q) => !q.ready)) return;
+    if (this.teams && new Set(ps.map((q) => q.team)).size < 2) return;
     ps.forEach((q) => { this.freshLife(q); this.resetStats(q); this.sendKit(q); });
     this.winner = null;
+    this.winnerTeam = null;
     this.phase = 'scatter';
     this.phaseEnds = now + this.settings.scatter * 1000;
     this.endsAt = this.settings.mode === 'elim' ? 0 : this.phaseEnds + this.settings.minutes * 60000;
@@ -246,12 +273,23 @@ export class Referee {
     shooter.stats.shots++;
     shooter.protectedUntil = 0; // shooting ends spawn protection
 
+    const hue = Number.isFinite(msg.hue) ? msg.hue : null;
+    let players = this.list();
+    if (this.teams) {
+      // A teammate's shirt in the crosshair blocks the shot; otherwise only enemies count.
+      if (hue != null && msg.person === true) {
+        const ci = nearestColor(hue, [...new Set(players.filter((q) => q.id !== shooter.id).map((q) => q.color))]);
+        const mate = ci != null && ci >= 0 && players.find((q) => q.color === ci && q.id !== shooter.id && !this.foes(shooter, q));
+        if (mate) { reply({ hit: false, reason: `Friendly: that's ${mate.name}`, ammo: shooter.ammo }); return; }
+      }
+      players = players.filter((q) => q.id === shooter.id || this.foes(shooter, q));
+    }
     const r = resolveShot({
       shooter,
       heading: msg.heading,
       person: msg.person === true,
-      hue: Number.isFinite(msg.hue) ? msg.hue : null,
-      players: this.list(),
+      hue,
+      players,
       now,
       spread: w.spread,
     });
@@ -325,6 +363,7 @@ export class Referee {
     if (this.phase !== 'playing' && this.phase !== 'scatter') return;
     const connected = this.list().filter((p) => p.connected || p.goneSince);
     let over = false;
+    if (this.teams) return this.checkTeamEnd(now, connected);
     if (this.settings.mode === 'dm') {
       over = now >= this.endsAt || connected.length <= 1;
       if (over) {
@@ -342,6 +381,33 @@ export class Referee {
       }
     }
     if (over) { this.phase = 'over'; this.dirty = true; }
+  }
+
+  checkTeamEnd(now, connected) {
+    const sum = (team, f) => connected.filter((p) => p.team === team).reduce((a, p) => a + f(p), 0);
+    const present = new Set(connected.map((p) => p.team));
+    let over = false, winner = null;
+    if (this.settings.mode === 'dm') {
+      if (now >= this.endsAt || present.size < 2) {
+        over = true;
+        const k = [sum(0, (p) => p.stats.kills), sum(1, (p) => p.stats.kills)];
+        winner = present.size < 2 ? [...present][0] ?? null : k[0] === k[1] ? null : k[0] > k[1] ? 0 : 1;
+      }
+    } else {
+      const aliveTeams = new Set(connected.filter((p) => p.alive).map((p) => p.team));
+      if (aliveTeams.size <= 1) { over = true; winner = [...aliveTeams][0] ?? null; }
+      else if (this.endsAt && now >= this.endsAt) {
+        over = true;
+        const hp = [sum(0, (p) => (p.alive ? p.hp : 0)), sum(1, (p) => (p.alive ? p.hp : 0))];
+        winner = hp[0] === hp[1] ? null : hp[0] > hp[1] ? 0 : 1;
+      }
+    }
+    if (over) {
+      this.phase = 'over';
+      this.winnerTeam = winner;
+      this.winner = null;
+      this.dirty = true;
+    }
   }
 
   /* ---------- clock ---------- */
@@ -402,7 +468,7 @@ export class Referee {
   /** Earned scan: directions and distances to the nearest enemies. */
   scan(p, now) {
     const targets = this.list()
-      .filter((q) => q.id !== p.id && q.alive && q.connected && q.pos && now - q.pos.t <= STALE_MS)
+      .filter((q) => this.foes(p, q) && q.alive && q.connected && q.pos && now - q.pos.t <= STALE_MS)
       .map((q) => ({ color: q.color, bearing: Math.round(bearing(p.pos, q.pos)), dist: Math.round(distance(p.pos, q.pos)) }))
       .sort((a, b) => a.dist - b.dist)
       .slice(0, 3);

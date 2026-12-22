@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { Referee } from '../js/referee.js';
-import { WEAPONS, damageAt, zoneRadius, HEAL_MS, HEAL_HP, RESPAWN_MS } from '../js/rules.js';
+import { WEAPONS, COLORS, damageAt, zoneRadius, HEAL_MS, HEAL_HP, RESPAWN_MS } from '../js/rules.js';
+const COLORS_HUE = (i) => COLORS[i].hue;
 
 // ~1e-4 deg lat = 11.1 m
 const at = (dLatM, dLonM = 0) => ({ lat: 40 + dLatM / 111111, lon: -74 + dLonM / (111111 * Math.cos(40 * Math.PI / 180)), acc: 4 });
@@ -204,6 +205,37 @@ const north = { heading: 0, person: true, hue: null };
   g.advance(46000);
   assert.equal(g.ref.phase, 'over', 'not back in time: eliminated');
   assert.equal(g.ref.winner, 'H');
+}
+
+// Teams: balanced, friendly fire blocked, team victory
+{
+  const g = setup({ players: ['H', 'A', 'B', 'C'], weapons: { H: 'sniper' } });
+  g.ref.handle('H', { t: 'settings', teams: 2 });
+  const teams = ['H', 'A', 'B', 'C'].map((id) => g.p(id).team);
+  assert.deepEqual(teams, [0, 1, 0, 1], 'teams balanced in join order');
+  g.ref.handle('A', { t: 'team' });
+  assert.equal(g.p('A').team, 0);
+  g.ref.handle('A', { t: 'team' });
+  assert.equal(g.p('A').team, 1);
+  g.ref.handle('H', { t: 'start' }); g.advance(20000);
+  // B (teammate, 30 m east) in view with B's shirt colour: blocked
+  g.ref.handle('H', { t: 'shot', heading: 90, person: true, hue: COLORS_HUE(g.p('B').color) });
+  assert.match(g.last('H', 'shot').reason, /Friendly/);
+  assert.equal(g.p('B').hp, 100);
+  // Same direction, no colour: B is the only one there but a teammate, so a miss
+  g.advance(2000);
+  g.ref.handle('H', { t: 'shot', heading: 90, person: true, hue: null });
+  assert.equal(g.last('H', 'shot').hit, false);
+  // A (enemy, north) and C (enemy, south)
+  g.advance(2000);
+  g.ref.handle('H', { t: 'shot', ...north, head: true });
+  assert.equal(g.last('H', 'shot').killed, true);
+  assert.equal(g.ref.phase, 'playing', 'Bravo still has C');
+  g.advance(2000);
+  g.ref.handle('H', { t: 'shot', heading: 180, person: true, hue: null, head: true });
+  assert.equal(g.ref.phase, 'over');
+  assert.equal(g.ref.winnerTeam, 0, 'Alpha wins');
+  assert.equal(g.ref.publicState().winnerTeam, 0);
 }
 
 console.log('all referee tests passed');
