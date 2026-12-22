@@ -394,8 +394,9 @@ $('#weaponPick').addEventListener('click', (e) => {
   sfx.reload(600);
 });
 
+const MODE_ICON = { elim: 'skull', dm: 'respawn', br: 'zone', gun: 'medal', hill: 'flag' }; // as on the home screen
 const SETTING_LABEL = {
-  mode: ['Mode', (v) => MODES[v].name],
+  mode: ['Mode', (v) => `<i data-icon="${MODE_ICON[v] || 'target'}">${icon(MODE_ICON[v] || 'target')}</i>${MODES[v].name}`],
   hp: ['Health', (v) => `${v} HP`],
   minutes: ['Time limit', (v) => `${v} min`],
   zone: ['Zone size', (v) => `${v} m`],

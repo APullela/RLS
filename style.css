@@ -393,6 +393,9 @@ em.wins svg { width: 11px; height: 11px; }
 .seg.modes-seg [data-icon] { width: 20px; height: 20px; }
 .mode-blurb { font-size: 13px; color: var(--muted); margin: 0; }
 .seg-mode { display: grid; grid-template-columns: 1fr 1fr; }
+.seg-mode button { display: flex; align-items: center; justify-content: center; gap: 7px; }
+.seg-mode [data-icon] { width: 16px; height: 16px; color: var(--accent); opacity: 0.8; }
+.seg-mode button.on [data-icon] { color: #fff; opacity: 1; }
 .seg-mode button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .note { padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(255, 159, 10, 0.35); background: rgba(255, 159, 10, 0.08); color: #ffd9a0; font-size: 13px; }
 #scoreList .lv { font: 700 10px var(--mono); font-style: normal; color: #000; background: var(--accent2); border-radius: 3px; padding: 1px 4px; }
