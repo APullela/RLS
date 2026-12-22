@@ -82,6 +82,8 @@
         <p id="permHint" class="msg" role="status"></p>
       </div>
 
+      <button id="aimTestBtn" class="small" disabled>Test aim &amp; shirt colours</button>
+
       <h2>Loadout</h2>
       <div id="weaponPick" class="weapons"></div>
 
@@ -100,6 +102,17 @@
       <button id="leaveBtn" class="ghost">Leave</button>
     </div>
   </section>
+
+  <div id="aimTest" hidden>
+    <div class="at-cross"><i></i><i></i><i></i><i></i></div>
+    <div class="at-card">
+      <p class="kicker">Aim check</p>
+      <p id="atPerson" class="at-big">Point at a player</p>
+      <p id="atColor" class="hint"></p>
+      <p id="atSensors" class="hint"></p>
+      <button id="atClose" class="primary">Done</button>
+    </div>
+  </div>
 
   <div id="reconnect" class="overlay" hidden>
     <div class="spinner"></div>

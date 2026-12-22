@@ -1,4 +1,4 @@
-import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, distance, bearing, zoneRadius } from './rules.js';
+import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, distance, bearing, zoneRadius, nearestColor } from './rules.js';
 import { Referee, SETTINGS, TIMEOUT_MS } from './referee.js';
 import { sensors, compassLabel } from './sensors.js';
 import { analyzeFrame } from './vision.js';
@@ -156,6 +156,7 @@ $('#permRetry').addEventListener('click', () => { unlockAudio(); startPermission
 
 perm.onChange = () => {
   renderPerms();
+  $('#aimTestBtn').disabled = !(perm.status.camera.state === 'ok' && perm.status.model.state === 'ok');
   if (perm.allOk && !me.ready) {
     me.ready = true;
     keepAwake();
@@ -338,6 +339,43 @@ function renderLobby() {
     setMsg($('#lobbyMsg'), 'Waiting for the host to start…');
   }
 }
+
+/* ================= aim check (lobby) ================= */
+
+let aimTesting = false;
+$('#aimTestBtn').addEventListener('click', async () => {
+  aimTesting = true;
+  $('#aimTest').hidden = false;
+  document.body.classList.add('aimtest');
+  while (aimTesting) {
+    let r = { person: false, hue: null, head: false };
+    try { r = await analyzeFrame(video); } catch { /* keep going */ }
+    $('#aimTest').classList.toggle('locked', r.person);
+    $('#atPerson').textContent = r.person ? (r.head ? 'Person: on the head' : 'Person in your sights') : 'No person under the crosshair';
+    let colour = '';
+    if (r.person) {
+      if (r.hue == null) colour = 'Shirt colour: not clear (plain, bright colours work best)';
+      else {
+        const all = COLORS.map((_, i) => i);
+        const ci = nearestColor(r.hue, all);
+        if (ci === null || ci === -1) colour = `Shirt colour: in between (hue ${Math.round(r.hue)}°). Try a brighter shirt.`;
+        else {
+          const owner = view?.players.find((p) => p.color === ci);
+          colour = `<span class="at-swatch" style="background:${COLORS[ci].hex}"></span>Shirt reads ${COLORS[ci].name}${owner ? ` = ${esc(owner.name)}` : ' (nobody has this colour)'}`;
+        }
+      }
+    }
+    $('#atColor').innerHTML = colour;
+    const gps = sensors.pos ? `GPS ±${Math.round(sensors.pos.acc)} m` : 'GPS searching';
+    $('#atSensors').textContent = `${compassLabel(sensors.heading)} · ${gps}`;
+    await sleep(120);
+  }
+});
+$('#atClose').addEventListener('click', () => {
+  aimTesting = false;
+  $('#aimTest').hidden = true;
+  document.body.classList.remove('aimtest');
+});
 
 /* ================= firing ================= */
 
@@ -725,6 +763,7 @@ function onServerMsg(msg) {
         me.wasAlive = true; lastCountdown = null; scanData = null;
         if (zoom > 1) setZoom(1);
       } else {
+        if (aimTesting) $('#atClose').click();
         if (document.body.dataset.screen !== 'game') { show('game'); runLockLoop(); renderAmmo(); }
         if (prev === 'lobby' && msg.phase === 'scatter') { vibrate([60, 40, 60]); sfx.beep(); }
         if (prev !== 'over' && msg.phase === 'over') {
