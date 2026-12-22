@@ -112,14 +112,12 @@ setTimeout(() => {
   try { $('#bgTopo').style.setProperty('--topo', `url(${topoDataUrl()})`); } catch { /* no canvas */ }
 }, 60);
 
-const TAGS = {
-  rifle: ['Auto', '2× sight'], smg: ['Close range', 'Auto'], shotgun: ['Up close', 'Huge hits'],
-  sniper: ['Long range', '4× / 8× scope'], pistol: ['Precise', 'Fast reload'],
-};
+const FIRE = { rifle: 'Auto', smg: 'Auto', shotgun: 'Pump', sniper: 'Bolt', pistol: 'Semi' };
 $('#arsenal').innerHTML = WEAPON_IDS.map((id) => {
   const w = WEAPONS[id];
+  const spec = [['Damage', w.dmg], ['Range', `${w.range[1]} m`], ['Magazine', w.mag], ['Fire', FIRE[id]]];
   return `<div class="arm">${weaponSvg(id)}<b>${w.name}</b><span>${w.blurb}</span>
-    <div class="tagline">${(TAGS[id] || []).map((t) => `<i>${t}</i>`).join('')}<i>${w.dmg} dmg</i><i>${w.range[1]} m</i></div></div>`;
+    <dl class="spec">${spec.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div>`;
 }).join('');
 
 $('#name').value = localStorage.getItem('camtag-name') || '';
@@ -170,6 +168,21 @@ $('#soundToggle').checked = audio.on;
 $('#soundToggle').addEventListener('change', (e) => { setSound(e.target.checked); unlockAudio(); sfx.beep(); });
 
 if (!window.isSecureContext) setMsg($('#homeMsg'), 'Open this page over https:// or the camera and GPS will not work.', true);
+// On a computer, offer a code that opens the game (or this invite) on a phone, where it can be played.
+if (matchMedia('(min-width: 960px) and (hover: hover)').matches) {
+  const showSiteQr = () => {
+    if (!window.qrcode) return false;
+    try {
+      const q = window.qrcode(0, 'M');
+      q.addData(location.href);
+      q.make();
+      $('#siteQr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+      $('#phoneOnly').hidden = false;
+    } catch { /* leave it out */ }
+    return true;
+  };
+  if (!showSiteQr()) addEventListener('load', showSiteQr, { once: true });
+}
 if (inAppBrowser()) {
   $('#inAppWarn').hidden = false;
   $('#inAppHow').textContent = openInBrowserHint();

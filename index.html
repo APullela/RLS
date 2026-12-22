@@ -38,17 +38,16 @@
           <i class="blip" style="--x:77%;--y:71%;--d:2.3s"></i>
           <span class="rc"></span>
         </div>
-        <p class="badge"><span class="live"></span>Real-world laser tag</p>
-        <h1 class="title">CAMERA<b>TAG</b></h1>
-        <p class="sub">Your phone is the blaster. Your friends are the targets. Last one standing wins.</p>
-        <div class="chips">
-          <span><i data-icon="camera"></i>Camera aim</span>
-          <span><i data-icon="compass"></i>GPS + compass</span>
-          <span><i data-icon="shirt"></i>Shirt ID</span>
-        </div>
+        <h1 class="title">Camera Tag</h1>
+        <p class="sub">Laser tag for the street, played on your phone. Your camera aims, GPS and the compass place everyone, and your shirt colour proves who you hit.</p>
       </div>
 
-      <div class="card tac">
+      <div class="action">
+      <div id="phoneOnly" class="phone-only" hidden>
+        <div id="siteQr" class="qr" aria-label="QR code that opens this page"></div>
+        <p><b>Made for phones.</b> Camera Tag needs a phone's camera, GPS and compass. Scan this to open it on yours; hosts and players all join from their phones.</p>
+      </div>
+      <div class="card start">
         <p id="invite" class="invite" hidden><i data-icon="users"></i><span>You're invited to game <b id="inviteCode"></b>. Pick a callsign and tap <b>Join</b>.</span></p>
         <label class="field">Callsign
           <span class="input-ico"><i data-icon="target"></i><input id="name" maxlength="16" autocomplete="off" enterkeyhint="done" placeholder="e.g. Viper"></span>
@@ -77,29 +76,36 @@
       </button>
 
       <div id="record" hidden>
-        <h2 class="sect"><i data-icon="medal"></i>Your record</h2>
+        <h2 class="sect">Your record</h2>
         <div id="recordStats" class="record"></div>
       </div>
-
-      <h2 class="sect"><i data-icon="bolt"></i>Arsenal</h2>
-      <div id="arsenal" class="arsenal"></div>
-
-      <h2 class="sect"><i data-icon="target"></i>Game modes</h2>
-      <div class="modes">
-        <div class="mode"><i data-icon="skull"></i><b>Elimination</b><span>One life. Last one standing.</span></div>
-        <div class="mode"><i data-icon="respawn"></i><b>Deathmatch</b><span>Respawns. Most kills wins.</span></div>
-        <div class="mode"><i data-icon="zone"></i><b>Battle royale</b><span>The GPS zone closes in.</span></div>
-        <div class="mode"><i data-icon="medal"></i><b>Gun game</b><span>Every kill swaps your weapon.</span></div>
-        <div class="mode wide"><i data-icon="flag"></i><b>King of the hill</b><span>Race to the GPS hill and hold it on your own. First to 60 s.</span></div>
       </div>
 
-      <h2 class="sect"><i data-icon="users"></i>How it works</h2>
-      <ol class="steps">
-        <li><i data-icon="shirt"></i><div><b>Suit up</b>Everyone wears a plain, bright shirt in their game colour.</div></li>
-        <li><i data-icon="pin"></i><div><b>Spread out</b>Play outside, 10 m or more apart. GPS needs open sky.</div></li>
-        <li><i data-icon="crosshair"></i><div><b>Aim and fire</b>The camera, compass and shirt colour must all agree for a hit. Headshots do up to 2×.</div></li>
-        <li><i data-icon="crate"></i><div><b>Loot and survive</b>Grab supply drops, throw grenades, heal up, and chain kills to unlock a scan.</div></li>
-      </ol>
+      <section class="block how">
+        <h2 class="sect">How a round works</h2>
+        <ol class="steps">
+          <li><b>Suit up</b><span>Everyone wears a plain, bright shirt and picks that colour in the lobby.</span></li>
+          <li><b>Spread out</b><span>Outside, at least 10 m apart. GPS needs open sky, so parks and fields beat streets.</span></li>
+          <li><b>Aim and fire</b><span>A hit counts only when the camera sees a person, the compass and GPS agree on where they are, and their shirt matches.</span></li>
+          <li><b>Last one standing</b><span>Grab supply drops, throw grenades, heal up. Chain three kills and everyone gets your rough location.</span></li>
+        </ol>
+      </section>
+
+      <section class="block arms">
+        <h2 class="sect">Arsenal</h2>
+        <div id="arsenal" class="arsenal"></div>
+      </section>
+
+      <section class="block modes-block">
+        <h2 class="sect">Game modes</h2>
+        <ul class="modes">
+          <li><i data-icon="skull"></i><b>Elimination</b><span>One life each. Last one standing wins.</span></li>
+          <li><i data-icon="respawn"></i><b>Deathmatch</b><span>Respawn after a few seconds. Most kills wins.</span></li>
+          <li><i data-icon="zone"></i><b>Battle royale</b><span>A GPS zone closes in; stay inside or lose health.</span></li>
+          <li><i data-icon="medal"></i><b>Gun game</b><span>Every kill swaps your weapon. First through all five wins.</span></li>
+          <li><i data-icon="flag"></i><b>King of the hill</b><span>Race to the GPS hill and hold it alone. First to 60 seconds wins.</span></li>
+        </ul>
+      </section>
 
       <div class="home-foot">
         <div class="foot-row">
@@ -117,7 +123,7 @@
     <div class="panel">
       <div class="lobby-head">
         <button id="leaveBtn" class="icon-btn" aria-label="Leave">‹</button>
-        <div class="lh-text"><p class="kicker">Lobby</p><p id="lobbyTitle" class="lh">Squad up</p></div>
+        <div class="lh-text"><p id="lobbyTitle" class="lh">Squad up</p></div>
         <span id="squadCount" class="pill"></span>
       </div>
 
@@ -141,22 +147,22 @@
 
       <button id="aimTestBtn" class="wide" disabled><i data-icon="target"></i>Test aim &amp; shirt colours</button>
 
-      <h2 class="sect not-practice"><i data-icon="users"></i>Squad</h2>
+      <h2 class="sect not-practice">Squad</h2>
       <ul id="playerList" class="plist"></ul>
       <button id="teamBtn" class="small" hidden>Switch team</button>
 
-      <h2 class="sect"><i data-icon="bolt"></i>Loadout</h2>
+      <h2 class="sect">Loadout</h2>
       <p id="loadoutNote" class="hint note" hidden>Gun game: everyone starts with the Rifle and moves up one weapon per kill: Rifle → SMG → Shotgun → Sniper → Pistol. Your pick here comes back after the round.</p>
       <div id="weaponPick" class="weapons"></div>
 
       <div class="not-practice">
-        <h2 class="sect"><i data-icon="shirt"></i>Your colour <span id="myColorName"></span></h2>
+        <h2 class="sect">Your colour <span id="myColorName"></span></h2>
         <p class="hint">Wear something this colour on your chest. Plain and bright works best.</p>
         <div id="colorPick"></div>
       </div>
 
       <div class="not-practice">
-        <h2 class="sect"><i data-icon="target"></i>Game</h2>
+        <h2 class="sect">Game</h2>
         <div id="settingsBox" class="settings"></div>
       </div>
 
