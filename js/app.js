@@ -926,9 +926,16 @@ function popDamage(dmg, kind) {
   }
 }
 
-function addFeed(text) {
+const NADE_SVG = '<svg class="gun nade" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 2h4v3h-4zM12 6a7 7 0 1 1 0 14a7 7 0 0 1 0-14zm-3 6h6v2H9z"/></svg>';
+
+function addFeed(text, kill) {
   const li = document.createElement('li');
-  li.textContent = text;
+  if (kill) {
+    const name = (n, c) => `<b style="color:${COLORS[c]?.hex || '#fff'}">${esc(n)}</b>`;
+    const gun = kill.weapon === 'grenade' ? NADE_SVG : kill.weapon ? weaponSvg(kill.weapon) : '→';
+    li.className = `kill${kill.byId === me.id ? ' mine' : ''}${kill.toId === me.id ? ' me' : ''}`;
+    li.innerHTML = `${name(kill.by, kill.byColor)}${gun}${kill.head ? `<i class="hs" title="Headshot">${icon('skull')}</i>` : ''}${name(kill.to, kill.toColor)}`;
+  } else li.textContent = text;
   const feed = $('#feed');
   feed.prepend(li);
   while (feed.children.length > 4) feed.lastChild.remove();
@@ -1597,7 +1604,7 @@ function onServerMsg(msg) {
       scanData = { targets: msg.targets, until: msg.until };
       break;
     case 'feed':
-      addFeed(msg.text);
+      addFeed(msg.text, msg.kill);
       break;
     case 'reject':
       alert(msg.text);

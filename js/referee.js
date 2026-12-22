@@ -519,7 +519,12 @@ export class Referee {
       const s = STREAKS[Math.min(killer.streak, 5)];
       if (killer.streak >= 2 && s) this.announce(killer.id, s, 'streak');
       if (killer.streak === 3) killer.uavUntil = now + UAV_MS;
-      this.feed(`${killer.name} ${head ? '⊕' : '→'} ${target.name} (${w.name})`);
+      // the text is for older clients; kill lets the feed draw names in shirt colours and the weapon
+      const weapon = Object.keys(WEAPONS).find((id) => WEAPONS[id].name === w?.name) || (w?.name === 'Grenade' ? 'grenade' : null);
+      this.broadcast({
+        t: 'feed', text: `${killer.name} ${head ? '⊕' : '→'} ${target.name} (${w.name})`,
+        kill: { by: killer.name, byId: killer.id, byColor: killer.color, to: target.name, toId: target.id, toColor: target.color, weapon, head: !!head },
+      });
       if (this.gunGame) this.levelUp(killer, w);
     } else if (w?.name === 'Grenade') {
       this.feed(`${target.name} was caught by their own grenade`);

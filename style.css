@@ -495,6 +495,14 @@ body.scoped #radarHud { display: none; }
   border-left: 3px solid var(--accent); transition: opacity 0.8s; animation: slidein 0.2s;
 }
 #feed li.fade { opacity: 0; }
+#feed li.kill { display: flex; align-items: center; gap: 7px; border-left-color: rgba(255, 255, 255, 0.35); }
+#feed li.kill b { font-family: var(--display); font-weight: 700; letter-spacing: 0.02em; text-shadow: 0 1px 2px #000; }
+#feed li.kill .gun { width: 36px; height: 12px; color: #e8ecf0; flex: none; }
+#feed li.kill .gun.nade { width: 13px; height: 13px; }
+#feed li.kill .hs { display: inline-flex; width: 14px; height: 14px; color: var(--accent2); margin-left: -3px; }
+#feed li.kill .hs svg { width: 100%; height: 100%; }
+#feed li.kill.mine { border-left-color: var(--accent); background: rgba(80, 10, 10, 0.6); }
+#feed li.kill.me { border-left-color: #fff; background: rgba(40, 40, 40, 0.75); }
 @keyframes slidein { from { transform: translateX(-12px); opacity: 0; } }
 
 #banner {

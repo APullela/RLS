@@ -648,3 +648,15 @@ console.log('all referee tests passed');
   assert.equal(g.ref.phase, 'lobby', "someone isn't ready: wait in the lobby");
   assert.equal(g.last('A', 'state').phase, 'lobby');
 }
+
+// Kill feed lines carry who, with what, and whether it was a headshot
+{
+  const g = setup({ weapons: { H: 'sniper' } });
+  g.ref.handle('H', { t: 'start' });
+  g.advance(20000);
+  g.ref.handle('H', { t: 'shot', ...north, head: true });
+  const f = g.last('A', 'feed');
+  assert.equal(g.p('A').alive, false, 'a sniper headshot is one shot');
+  assert.deepEqual(f.kill, { by: 'H', byId: 'H', byColor: g.p('H').color, to: 'A', toId: 'A', toColor: g.p('A').color, weapon: 'sniper', head: true });
+  assert.match(f.text, /H ⊕ A \(Sniper\)/, 'plain text too, for older clients');
+}
