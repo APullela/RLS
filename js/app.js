@@ -694,7 +694,7 @@ function showTarget(r) {
   el.hidden = !who;
   $('#crosshair').classList.toggle('friendly', !!who?.mate);
   if (!who) return;
-  const tag = who.mate ? '<em>friendly</em>' : !who.p.alive ? '<em>down</em>' : '';
+  const tag = who.mate ? '<em>friendly</em>' : !who.p.alive ? '<em>down</em>' : who.p.wanted ? '<em class="bounty">wanted</em>' : '';
   setHTML(el, `<span class="dot" style="--c:${COLORS[who.p.color].hex}"></span>${esc(who.p.name)}${tag}`);
   el.classList.toggle('friend', who.mate);
   el.classList.toggle('down', !who.mate && !who.p.alive);
@@ -904,6 +904,28 @@ function banner(text, kind = '', sub = '', ms = 1600) {
   if (ms) bannerTimer = setTimeout(() => { el.className = ''; }, ms);
 }
 
+// Kill medals: a moment under the crosshair, and a word from the announcer for the big ones.
+const MEDAL_ICON = { 'Bounty claimed': 'target', 'First blood': 'bolt', Payback: 'respawn', Headshot: 'skull', 'Long shot': 'crosshair' };
+const MEDAL_SAY = ['Bounty claimed', 'Payback', 'First blood'];
+function showMedals(list = [], msg = {}) {
+  const box = $('#medals');
+  list.forEach((name, i) => {
+    const el = document.createElement('div');
+    el.className = 'medal';
+    el.style.animationDelay = `${i * 0.12}s, ${2.4 + i * 0.12}s`;
+    const extra = name === 'Long shot' && msg.dist ? `${msg.dist} m` : name === 'Bounty claimed' && msg.hp ? `+${msg.hp} HP · full mag` : '';
+    const ic = MEDAL_ICON[name] || 'medal';
+    el.innerHTML = `<i data-icon="${ic}">${icon(ic)}</i>${esc(name)}${extra ? `<small>${esc(extra)}</small>` : ''}`;
+    box.appendChild(el);
+    setTimeout(() => el.remove(), 3000 + i * 120);
+  });
+  while (box.children.length > 4) box.firstElementChild.remove();
+  if (!list.length) return;
+  sfx.medal();
+  const top = list.find((n) => MEDAL_SAY.includes(n));
+  if (top) say(top);
+}
+
 function hitmarker(kind) {
   const h = $('#hitmarker');
   h.className = ''; void h.offsetWidth; h.className = `on ${kind}`;
@@ -981,6 +1003,9 @@ let lastRadar = 0;
 /* Team pings: a teammate's facing direction, drawn as a ray from where they stand. */
 const PING_MS = 8000, PING_RAY = 60;
 let pings = [];
+// Bounties: roughly where a wanted enemy was last shown, while they are still wanted.
+let wanted = [];
+const liveWanted = (now) => wanted.filter((w) => w.until > now && view?.players.find((p) => p.id === w.id)?.wanted);
 const livePings = (now) => (view?.settings.teams === 2 ? pings.filter((p) => p.until > now) : []);
 /** A point `along` metres down a ping's ray, in metres east and north of me. */
 function pingPoint(pg, along) {
@@ -1093,6 +1118,15 @@ function drawRadar(now, h, zoneInfo) {
       g.lineWidth = dpr; g.strokeStyle = '#000'; g.stroke();
     }
   }
+  for (const wt of liveWanted(now)) {
+    // a 30° sector about 16 m deep: a lead, not a lock
+    const a = ((wt.bearing - rot) * Math.PI) / 180 - Math.PI / 2;
+    const r = Math.min(wt.dist * scale, rim - 9 * dpr);
+    const s = Math.PI / 12;
+    g.beginPath(); g.arc(0, 0, r + 8 * dpr, a - s, a + s); g.arc(0, 0, Math.max(2 * dpr, r - 8 * dpr), a + s, a - s, true); g.closePath();
+    g.fillStyle = `rgba(255, 69, 58, ${0.32 + 0.18 * Math.sin(now / 180)})`; g.fill();
+    g.lineWidth = 1.5 * dpr; g.strokeStyle = '#ff453a'; g.stroke();
+  }
   if (incoming && incoming.until > now) {
     const [x, y] = xy(incoming.bearing, incoming.dist ?? 10);
     g.beginPath(); g.arc(x, y, Math.max(6 * dpr, GRENADE.radius * scale), 0, Math.PI * 2);
@@ -1196,8 +1230,11 @@ function hudFrame() {
 
   if (h != null) $('#tapeStrip').style.transform = `translateX(${tapeW / 2 - (h + 180) * PPD}px)`;
 
-  // markers on the tape: scan targets and the zone centre
+  // markers on the tape, most important first: a later label that would cover an earlier one
+  // is nudged aside, or left off (its marker stays)
   let marks = '';
+  const taken = [];
+  const free = (l, r) => taken.every(([a, z]) => r < a - 3 || l > z + 3);
   const place = (b, cls, label, color, edge = true) => {
     if (h == null) return;
     let rel = ((b - h + 540) % 360) - 180;
@@ -1206,8 +1243,19 @@ function hudFrame() {
     // Off to the side: pin it inside the tape's faded ends, with an arrow the way to turn.
     const lim = half - 18;
     if (Math.abs(rel) > lim) { label = rel < 0 ? `‹ ${label}` : `${label} ›`; rel = Math.sign(rel) * lim; }
-    marks += `<b class="${cls}" style="left:${tapeW / 2 + rel * PPD}px;${color ? `--c:${color};border-bottom-color:${color}` : ''}"><small>${label}</small></b>`;
+    const x = tapeW / 2 + rel * PPD;
+    let tag = '';
+    if (label) {
+      const w = label.replace(/&[a-z#0-9]+;/g, '_').length * 5.6 + 8; // 9px monospace
+      const dx = [0, w * 0.55, -w * 0.55, w, -w].find((d) => x + d - w / 2 >= 0 && x + d + w / 2 <= tapeW && free(x + d - w / 2, x + d + w / 2));
+      if (dx !== undefined) { taken.push([x + dx - w / 2, x + dx + w / 2]); tag = `<small${dx ? ` style="--dx:${Math.round(dx)}px"` : ''}>${label}</small>`; }
+    }
+    marks += `<b class="${cls}" style="left:${x}px;${color ? `--c:${color};border-bottom-color:${color}` : ''}">${tag}</b>`;
   };
+  for (const wt of liveWanted(now)) {
+    const p = view.players.find((q) => q.id === wt.id);
+    place(wt.bearing, 'wanted', `WANTED ${esc((p?.name || wt.name || '').slice(0, 8))} ~${wt.dist}m`);
+  }
   if (scanData && scanData.until > hostNow()) {
     for (const t of scanData.targets) place(t.bearing, '', `${t.dist}m`, COLORS[t.color]?.hex);
   }
@@ -1339,6 +1387,7 @@ function renderGame() {
   $('#hpFill').classList.toggle('low', m.hp / max <= 0.3);
   $('#hpText').textContent = m.hp;
   $('#vignette').classList.toggle('on', m.alive && m.hp / max <= 0.3);
+  $('#wantedText').hidden = !(m.alive && m.wanted && view.phase === 'playing');
 
   const w = WEAPONS[m.weapon];
   const wg = $('#weaponGun');
@@ -1567,7 +1616,7 @@ function onServerMsg(msg) {
           if (!localStorage.getItem('camtag-tips')) $('#tips').classList.remove('hidden');
         }
         if (msg.phase === 'scatter' && (prev === 'lobby' || prev === 'over')) { // a new round (straight from the last one on a rematch)
-          me.wasAlive = true; lastCountdown = null; scanData = null; pings = [];
+          me.wasAlive = true; lastCountdown = null; scanData = null; pings = []; wanted = [];
           vibrate([60, 40, 60]); sfx.beep(); clearKillCams();
           if (!msg.practice) say('Spread out');
         }
@@ -1634,7 +1683,8 @@ function onServerMsg(msg) {
       else if (msg.kind === 'drop') { sfx.drop(); banner(msg.text, 'drop', 'Follow the green marker on your compass', 2400); say('Supply drop'); }
       else if (msg.kind === 'level') { sfx.streak(); vibrate([40, 30, 40]); banner(msg.text, 'streak', msg.sub || '', 2200); say(msg.text.replace(':', '.')); }
       else if (msg.text === 'Fight!') { sfx.beep(true); banner('Fight!', 'big', view?.practice ? 'Drones incoming: find them on the radar' : '', view?.practice ? 2200 : 1200); vibrate(120); say(view?.practice ? 'Drones incoming' : 'Fight'); }
-      else banner(msg.text, msg.kind === 'big' ? 'big' : '');
+      else if (msg.text === 'Back in!') { banner('Back in!', 'big', msg.sub || '', 2000); vibrate([40, 30, 40]); say('Back in'); }
+      else banner(msg.text, msg.kind === 'big' ? 'big' : '', msg.sub || '');
       break;
     case 'loot':
       sfx.loot(); vibrate([40, 40, 40]);
@@ -1677,6 +1727,16 @@ function onServerMsg(msg) {
       break;
     case 'mates':
       mates = { list: msg.list, t: Date.now() };
+      break;
+    case 'wanted': {
+      const now = Date.now();
+      wanted = wanted.filter((w) => w.id !== msg.id && w.until > now);
+      wanted.push({ ...msg, until: now + (msg.ms || 10000) + 1500 });
+      sfx.wanted();
+      break;
+    }
+    case 'medals':
+      showMedals(msg.list, msg);
       break;
     case 'scan':
       if (!scanData || scanData.until !== msg.until) sfx.scan();

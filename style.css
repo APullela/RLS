@@ -479,7 +479,7 @@ body.is-host .host-only { display: flex !important; }
 #tapeMarks { position: absolute; inset: 0; }
 #tapeMarks b { position: absolute; bottom: 0; width: 0; height: 0; transform: translateX(-50%); border: 6px solid transparent; border-bottom: 9px solid var(--c, var(--accent)); filter: drop-shadow(0 0 3px var(--c, var(--accent))); }
 #tapeMarks b.zone { --c: #5ac8fa; border-bottom-color: #5ac8fa; }
-#tapeMarks b small { position: absolute; bottom: 1px; left: 50%; transform: translateX(-50%); font: 700 9px/11px var(--mono); color: #fff; white-space: nowrap; background: rgba(0, 0, 0, 0.62); padding: 0 3px; border-radius: 3px; }
+#tapeMarks b small { position: absolute; bottom: 1px; left: 50%; transform: translateX(calc(-50% + var(--dx, 0px))); font: 700 9px/11px var(--mono); color: #fff; white-space: nowrap; background: rgba(0, 0, 0, 0.62); padding: 0 3px; border-radius: 3px; }
 #tapeMarks b:not(.mate) small:empty { display: none; }
 .tape-center { position: absolute; left: 50%; top: 13px; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); }
 
@@ -604,6 +604,24 @@ body.scoped #pingBtn { display: none; }
 #shotMsg.head { color: var(--accent2); font-size: 22px; }
 #shotMsg.kill { color: var(--accent); font-size: 24px; }
 #shotMsg.miss { color: #d8d8d8; font-weight: 600; font-size: 15px; }
+
+/* kill medals, under the shot message */
+#medals { position: absolute; left: 0; right: 0; top: calc(50% + 96px); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
+#zoneMsg:not([hidden]) ~ #medals { top: calc(50% + 136px); }
+.medal {
+  display: flex; align-items: center; gap: 6px; padding: 4px 12px 4px 8px; border-radius: 4px;
+  background: linear-gradient(90deg, rgba(255, 159, 10, 0.3), rgba(0, 0, 0, 0.62) 70%); border: 1px solid rgba(255, 159, 10, 0.75);
+  font: 700 14px var(--display); letter-spacing: 0.1em; text-transform: uppercase; color: #fff; text-shadow: 0 1px 3px #000; white-space: nowrap;
+  animation: medalIn 0.3s cubic-bezier(0.2, 1.6, 0.4, 1) both, medalOut 0.4s ease-in 2.4s forwards;
+}
+.medal [data-icon] { width: 16px; height: 16px; color: var(--accent2); display: inline-flex; }
+.medal small { font: 600 11px var(--mono); letter-spacing: 0; color: var(--accent2); text-transform: none; margin-left: 2px; }
+@keyframes medalIn { from { opacity: 0; transform: scale(1.5); } }
+@keyframes medalOut { to { opacity: 0; transform: translateY(-8px); } }
+#tapeMarks b.wanted { --c: #ff453a; border-bottom-color: #ff453a; }
+#tapeMarks b.wanted small { color: #ffc2bd; }
+#targetId em.bounty { color: var(--accent); }
+#wantedText { color: var(--accent); font-weight: 800; letter-spacing: 0.08em; animation: pulse 1.2s ease-in-out infinite; }
 
 #zoneMsg {
   position: absolute; left: 50%; top: calc(50% + 96px); transform: translateX(-50%);

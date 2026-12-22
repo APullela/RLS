@@ -17,6 +17,10 @@ const PHOTO_MS = 10000;     // a kill-cam photo must follow its kill within this
 const NEAR_MISS_DEG = 25;   // a shot this close to your bearing that misses you is heard going past
 const WHIZZ_MS = 700;       // at most one near-miss warning per player in this time
 const MARK_MS = 1500;       // team pings: at most one per player in this time
+const WANTED_AT = 3;        // a streak this long puts a bounty on you: your foes are shown roughly where you are
+const WANTED_MS = 10000;    // how often they are shown
+const BOUNTY_HP = 25;       // ending a bounty heals this much and refills the magazine
+const LONG_SHOT_M = 50;     // a kill from at least this far is a long shot
 const PHOTO_MAX = 60000;    // characters in a kill-cam photo's data URL
 
 const SETTINGS = {
@@ -64,7 +68,7 @@ export class Referee {
   list() { return [...this.players.values()]; }
   weapon(p) { return WEAPONS[p.weapon] || WEAPONS[DEFAULT_WEAPON]; }
   feed(text) { this.broadcast({ t: 'feed', text }); }
-  announce(id, text, kind = 'info') { this.send(id, { t: 'announce', text, kind }); }
+  announce(id, text, kind = 'info', sub) { this.send(id, { t: 'announce', text, kind, ...(sub ? { sub } : {}) }); }
   get teams() { return this.settings.teams === 2; }
   get gunGame() { return this.settings.mode === 'gun'; }
   get respawns() { return this.settings.mode === 'dm' || this.gunGame; }
@@ -97,10 +101,12 @@ export class Referee {
     p.healUntil = 0;
     p.respawnAt = 0;
     p.streak = 0;
+    p.wantedAt = 0;
   }
 
   resetStats(p) {
     p.stats = { shots: 0, hits: 0, heads: 0, dmg: 0, kills: 0, deaths: 0, longest: 0 };
+    p.lastKilledBy = null;
     p.uavUntil = 0;
     p.protectedUntil = 0;
     p.tag = null;
@@ -126,11 +132,15 @@ export class Referee {
         hp: p.hp, alive: p.alive, connected: p.connected, away: !p.connected && p.goneSince > 0, ready: p.ready,
         respawnAt: p.respawnAt, protectedUntil: p.protectedUntil, healing: p.healUntil > 0,
         stats: p.stats, host: p.id === this.hostId, level: p.level || 0, wins: p.wins || 0,
+        wanted: this.wanted(p),
       })),
     };
   }
 
   push() { this.dirty = false; this.broadcast(this.publicState()); }
+
+  /** On a streak long enough to carry a bounty. */
+  wanted(p) { return !this.practice && p.alive && (p.streak || 0) >= WANTED_AT; }
 
   /** Private details only the player needs: ammo, medkits, reload and heal timers. */
   sendKit(p) {
@@ -273,6 +283,7 @@ export class Referee {
       : this.settings.mode === 'elim' ? 0 : this.phaseEnds + this.settings.minutes * 60000;
     this.zone = null;
     this.drops = [];
+    this.firstBlood = false;
     this.nextDropAt = this.phaseEnds + DROP.firstMs;
     this.drones = [];
     this.nextDroneAt = this.phaseEnds + DRONE.firstMs;
@@ -482,7 +493,7 @@ export class Referee {
     const dir = from !== undefined ? from : target.pos && attacker?.pos && attacker !== target ? bearing(target.pos, attacker.pos) : null;
     this.send(target.id, { t: 'hurt', by: zone ? 'the zone' : attacker === target ? 'your own grenade' : attacker?.name, byId: attacker?.id, dmg, hp: target.hp, head, from: dir, zone, cause, dist });
     const killed = target.hp <= 0;
-    if (killed) this.kill(target, attacker === target ? null : attacker, { name: cause }, head, now);
+    if (killed) this.kill(target, attacker === target ? null : attacker, { name: cause }, head, now, dist);
     this.dirty = true;
     return { dmg, killed };
   }
@@ -526,7 +537,8 @@ export class Referee {
     this.checkEnd(now);
   }
 
-  kill(target, killer, w, head, now) {
+  kill(target, killer, w, head, now, dist) {
+    const bounty = this.wanted(target);
     target.alive = false;
     target.stats.deaths++;
     target.streak = 0;
@@ -543,11 +555,37 @@ export class Referee {
         t: 'feed', text: `${killer.name} ${head ? '⊕' : '→'} ${target.name} (${w.name})`,
         kill: { by: killer.name, byId: killer.id, byColor: killer.color, to: target.name, toId: target.id, toColor: target.color, weapon, head: !!head },
       });
+      this.medals(killer, target, { bounty, head, dist });
+      if (killer.streak === WANTED_AT && this.wanted(killer)) {
+        killer.wantedAt = 0; // shown to their foes on the next tick
+        this.feed(`Bounty on ${killer.name}: ${WANTED_AT} kills in a row`);
+      }
       if (this.gunGame) this.levelUp(killer, w);
     } else if (w?.name === 'Grenade') {
       this.feed(`${target.name} was caught by their own grenade`);
     }
     if (this.respawns) target.respawnAt = now + RESPAWN_MS;
+    if (killer) target.lastKilledBy = killer.id;
+  }
+
+  /** Medals for the killer's screen. Ending a bounty also pays: health and a full magazine. */
+  medals(killer, target, { bounty, head, dist }) {
+    const list = [];
+    if (bounty) {
+      list.push('Bounty claimed');
+      if (killer.alive) {
+        killer.hp = Math.min(this.settings.hp, killer.hp + BOUNTY_HP);
+        killer.ammo = this.weapon(killer).mag;
+        killer.reloadUntil = 0;
+        this.sendKit(killer);
+      }
+      this.feed(`${killer.name} claimed the bounty on ${target.name}`);
+    }
+    if (!this.firstBlood) { this.firstBlood = true; list.push('First blood'); }
+    if (killer.lastKilledBy === target.id) { killer.lastKilledBy = null; list.push('Payback'); }
+    if (head) list.push('Headshot');
+    if (dist >= LONG_SHOT_M) list.push('Long shot');
+    if (list.length) this.send(killer.id, { t: 'medals', list, dist: dist ?? null, hp: bounty ? BOUNTY_HP : 0 });
   }
 
   /** Gun game: a kill moves the killer to the next weapon. On the last one, only a kill with it wins. */
@@ -726,7 +764,7 @@ export class Referee {
           this.freshLife(p);
           p.protectedUntil = now + PROTECT_MS;
           this.sendKit(p);
-          this.announce(p.id, 'Back in! Protected for 5 s', 'big');
+          this.announce(p.id, 'Back in!', 'big', `Protected for ${PROTECT_MS / 1000} s, or until you shoot`);
           this.dirty = true;
         }
       }
@@ -744,6 +782,7 @@ export class Referee {
       }
       for (const p of this.list()) {
         if (p.alive && p.uavUntil > now && p.pos) this.scan(p, now);
+        if (this.wanted(p) && now - p.wantedAt >= WANTED_MS) this.reveal(p, now);
       }
       this.tickDrops(now);
       if (this.practice) this.tickDrones(now);
@@ -827,6 +866,18 @@ export class Referee {
       .filter((q) => q !== p && q.team === p.team && q.connected && q.pos && now - q.pos.t <= STALE_MS)
       .map((q) => ({ id: q.id, alive: q.alive, bearing: Math.round(bearing(p.pos, q.pos)), dist: Math.round(distance(p.pos, q.pos)) }));
     this.send(p.id, { t: 'mates', list });
+  }
+
+  /** A bounty: every foe is shown roughly where the wanted player is (a 30° sector, distance to 10 m). */
+  reveal(p, now) {
+    if (!p.pos || now - p.pos.t > STALE_MS) return;
+    p.wantedAt = now;
+    for (const q of this.list()) {
+      if (!this.foes(q, p) || !q.alive || !q.connected || !q.pos || now - q.pos.t > STALE_MS) continue;
+      const b = (Math.round(bearing(q.pos, p.pos) / 15) * 15) % 360;
+      const dist = Math.max(10, Math.round(distance(q.pos, p.pos) / 10) * 10);
+      this.send(q.id, { t: 'wanted', id: p.id, name: p.name, color: p.color, bearing: b, dist, ms: WANTED_MS });
+    }
   }
 
   /** Earned scan: directions and distances to the nearest enemies. */

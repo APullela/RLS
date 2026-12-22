@@ -441,7 +441,6 @@ const north = { heading: 0, person: true, hue: null };
   assert.equal(t.ref.winnerTeam, hTeam);
 }
 
-console.log('all referee tests passed');
 
 // Session wins: the round's winner (or the winning team) earns a win that lasts across rounds
 {
@@ -714,3 +713,76 @@ console.log('all referee tests passed');
   g.ref.handle('H', { t: 'mark', heading: 45 });
   assert.equal(g.last('A', 'mark'), undefined, 'no pings in free-for-all');
 }
+
+// Kill medals: first blood, headshot and long shot; payback on whoever last took you out
+{
+  const g = setup({ mode: 'dm', players: ['H', 'A', 'B'], weapons: { H: 'sniper', A: 'sniper' } });
+  g.ref.handle('H', { t: 'start' });
+  g.advance(20000);
+  Object.assign(g.p('A').pos, at(60)); // walked there (a sudden jump would be refused)
+  g.ref.handle('H', { t: 'shot', ...north, head: true });
+  assert.equal(g.p('A').alive, false);
+  assert.deepEqual(g.last('H', 'medals').list, ['First blood', 'Headshot', 'Long shot']);
+  g.advance(RESPAWN_MS + 500);
+  assert.equal(g.p('A').alive, true, 'A is back');
+  g.ref.handle('A', { t: 'shot', heading: 180, person: true, hue: null, head: true });
+  assert.equal(g.p('H').alive, false);
+  assert.deepEqual(g.last('A', 'medals').list, ['Payback', 'Headshot', 'Long shot'], 'first blood only once a round');
+  g.advance(RESPAWN_MS + 500);
+  g.advance(PROTECT_MS);
+  g.ref.handle('A', { t: 'shot', heading: 180, person: true, hue: null, head: true });
+  assert.deepEqual(g.last('A', 'medals').list, ['Headshot', 'Long shot'], 'payback once per death');
+}
+
+// Bounty: three kills in a row show you to your foes, roughly; ending it pays
+{
+  const g = setup({ mode: 'dm', players: ['H', 'A', 'B'], weapons: { H: 'sniper', B: 'sniper' } });
+  g.ref.handle('H', { t: 'start' });
+  g.advance(20000);
+  const wanteds = (id) => (g.inbox.get(id) || []).filter((m) => m.t === 'wanted');
+  for (let k = 1; k <= 3; k++) {
+    g.ref.handle('H', { t: 'shot', ...north, head: true });
+    assert.equal(g.p('A').alive, false, `kill ${k}`);
+    assert.equal(g.ref.publicState().players.find((p) => p.id === 'H').wanted, k >= 3);
+    if (k < 3) { g.advance(RESPAWN_MS + 500); g.advance(PROTECT_MS); }
+  }
+  assert.match(g.last('B', 'feed').text, /Bounty on H/);
+  g.advance(1000);
+  const w = g.last('B', 'wanted');
+  assert.ok(w, 'B is shown where H is');
+  assert.equal(w.id, 'H');
+  assert.equal(w.bearing, 270, 'H is west of B');
+  assert.equal(w.dist, 30);
+  assert.equal(wanteds('H').length, 0, 'never shown to themselves');
+  assert.equal(wanteds('A').length, 0, 'not to the dead');
+  g.advance(3000);
+  assert.equal(wanteds('B').length, 1, 'every 10 s, not every tick');
+  g.advance(7500);
+  assert.equal(wanteds('B').length, 2);
+  g.p('B').hp = 50;
+  g.p('B').ammo = 1;
+  g.ref.handle('B', { t: 'shot', heading: 270, person: true, hue: null, head: true });
+  assert.equal(g.p('H').alive, false);
+  assert.deepEqual(g.last('B', 'medals').list, ['Bounty claimed', 'Headshot']);
+  assert.equal(g.p('B').hp, 75, 'heals 25');
+  assert.equal(g.p('B').ammo, WEAPONS.sniper.mag, 'full magazine');
+  assert.ok((g.inbox.get('A') || []).some((m) => m.t === 'feed' && /B claimed the bounty on H/.test(m.text)));
+  g.advance(12000);
+  assert.equal(wanteds('B').length, 2, 'no more once the bounty is claimed');
+}
+
+// Teams: only the other team is shown a bounty
+{
+  const g = setup({ mode: 'dm', players: ['H', 'A', 'B', 'C'], weapons: { H: 'sniper' } });
+  g.ref.handle('H', { t: 'settings', teams: 2 });
+  g.ref.handle('H', { t: 'start' });
+  g.advance(20000);
+  const h = g.p('H');
+  h.streak = 3;
+  g.advance(1000);
+  for (const q of g.ref.players.values()) {
+    if (q === h) continue;
+    assert.equal(!!g.last(q.id, 'wanted'), q.team !== h.team, `${q.id} ${q.team === h.team ? 'is a teammate' : 'is a foe'}`);
+  }
+}
+console.log('all referee tests passed');

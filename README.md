@@ -51,6 +51,8 @@ The host can also set starting HP, the time limit, the zone size, the spread-out
 - **Target ID:** when the camera reads a shirt colour under the crosshair, the name of the player wearing it shows above (green, with a green crosshair, for a teammate).
 - A dropped connection gets 45 s to rejoin before the player is out.
 - **Kill cam:** each eliminating shot sends a stamped photo of the moment to the player who was hit. The photo of the round's final kill goes to everyone, and each player's own kill photos appear on their results screen. Photos are held in memory only and go only to the phones in the game.
+- **Bounty:** three kills in a row put a bounty on a player. Every 10 s their enemies see roughly where they are: a 30° sector on the radar and a mark on the compass, to the nearest 10 m. Whoever takes them down gets 25 HP and a full magazine.
+- **Medals** pop up under the crosshair for a kill: First blood, Payback (on whoever last took you out), Bounty claimed, Headshot and Long shot (50 m or more).
 - Round wins add up across a session and show as a trophy count in the lobby and results.
 - **Your record** on the home screen keeps lifetime wins, kills, K/D, accuracy, longest hit and the drone-hunt best. It is stored on that phone only.
 - **Share result** on the results screen makes a picture of the round (winner, final shot, standings) for a group chat.
