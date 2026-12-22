@@ -105,7 +105,7 @@ export class Referee {
   }
 
   resetStats(p) {
-    p.stats = { shots: 0, hits: 0, heads: 0, dmg: 0, kills: 0, deaths: 0, longest: 0, hill: 0, bounties: 0 };
+    p.stats = { shots: 0, hits: 0, heads: 0, dmg: 0, kills: 0, deaths: 0, longest: 0, hill: 0, bounties: 0, streak: 0 };
     p.lastKilledBy = null;
     p.uavUntil = 0;
     p.protectedUntil = 0;
@@ -559,6 +559,7 @@ export class Referee {
     if (killer) {
       killer.stats.kills++;
       killer.streak = (killer.streak || 0) + 1;
+      killer.stats.streak = Math.max(killer.stats.streak || 0, killer.streak); // best of the round
       const s = STREAKS[Math.min(killer.streak, 5)];
       if (killer.streak >= 2 && s) this.announce(killer.id, s, 'streak');
       if (killer.streak === 3) killer.uavUntil = now + UAV_MS;

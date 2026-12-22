@@ -1661,13 +1661,14 @@ function renderResults() {
     const top = [...players].sort((a, b) => score(b) - score(a))[0];
     return top && score(top) >= min ? top : null;
   };
-  const AWARD_ICON = { Sharpshooter: 'crosshair', Headhunter: 'skull', 'Long shot': 'target', 'Most damage': 'bolt', 'Bounty hunter': 'trophy' };
+  const AWARD_ICON = { Sharpshooter: 'crosshair', Headhunter: 'skull', 'Long shot': 'target', 'Most damage': 'bolt', 'Bounty hunter': 'trophy', 'On fire': 'medal' };
   const awards = [
     ['Sharpshooter', best((p) => (p.stats.shots >= 5 ? acc(p) : 0)), (p) => `${acc(p)}% accuracy`],
     ['Headhunter', best((p) => p.stats.heads), (p) => `${p.stats.heads} headshots`],
     ['Long shot', best((p) => p.stats.longest), (p) => `${p.stats.longest} m hit`],
     ['Most damage', best((p) => p.stats.dmg), (p) => `${p.stats.dmg} damage`],
     ['Bounty hunter', best((p) => p.stats.bounties || 0), (p) => `${p.stats.bounties} bount${p.stats.bounties === 1 ? 'y' : 'ies'} claimed`],
+    ['On fire', best((p) => p.stats.streak || 0, 2), (p) => `${p.stats.streak} kills in a row`],
   ].filter(([, p]) => p);
   $('#awards').innerHTML = awards.map(([title, p, fmt]) => `<div class="award"><i>${icon(AWARD_ICON[title])}</i><div><b>${title}</b><span>${esc(p.name)}</span> <span class="hint">${fmt(p)}</span></div></div>`).join('');
   renderMyTags();

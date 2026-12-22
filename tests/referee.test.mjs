@@ -760,6 +760,7 @@ const north = { heading: 0, person: true, hue: null };
     if (k < 3) { g.advance(RESPAWN_MS + 500); g.advance(PROTECT_MS); }
   }
   assert.match(g.last('B', 'feed').text, /Bounty on H/);
+  assert.equal(g.p('H').stats.streak, 3, 'best streak of the round, for the On fire award');
   g.advance(1000);
   const w = g.last('B', 'wanted');
   assert.ok(w, 'B is shown where H is');
