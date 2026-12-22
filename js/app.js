@@ -651,15 +651,45 @@ function setZoom(z) {
   sfx.zoom();
 }
 
+/**
+ * Who wears the shirt colour under the crosshair (the shooter can see them anyway),
+ * so you know whom you're aiming at and don't waste shots on a teammate.
+ */
+function targetFor(hue) {
+  if (!view || view.practice || !Number.isFinite(hue)) return null;
+  const others = view.players.filter((p) => p.id !== me.id);
+  const ci = nearestColor(hue, [...new Set(others.map((p) => p.color))]);
+  const p = ci != null && ci >= 0 ? others.find((q) => q.color === ci) : null;
+  if (!p) return null;
+  const m = mine();
+  return { p, mate: view.settings.teams === 2 && !!m && p.team === m.team };
+}
+
+function showTarget(r) {
+  const el = $('#targetId');
+  const who = r.person && view?.phase !== 'over' ? targetFor(r.hue) : null;
+  el.hidden = !who;
+  $('#crosshair').classList.toggle('friendly', !!who?.mate);
+  if (!who) return;
+  const tag = who.mate ? '<em>friendly</em>' : !who.p.alive ? '<em>down</em>' : '';
+  setHTML(el, `<span class="dot" style="--c:${COLORS[who.p.color].hex}"></span>${esc(who.p.name)}${tag}`);
+  el.classList.toggle('friend', who.mate);
+  el.classList.toggle('down', !who.mate && !who.p.alive);
+}
+
 // Continuous check so the crosshair shows when a person (or a head) is in it.
-let lockLoop = false;
+let lockLoop = false, lastLockBuzz = 0;
 async function runLockLoop() {
   if (lockLoop) return;
   lockLoop = true;
   while (document.body.dataset.screen === 'game') {
     try {
       const r = await analyzeFrame(video, zoom);
+      const was = lock.person;
       lock = { ...r, t: Date.now() };
+      // a light tick when someone comes into the crosshair, so you can aim by feel
+      if (r.person && !was && lock.t - lastLockBuzz > 700 && view?.phase === 'playing' && mine()?.alive) { lastLockBuzz = lock.t; vibrate(10); }
+      showTarget(r);
       const c = $('#crosshair');
       c.classList.toggle('locked', r.person);
       document.body.classList.toggle('locked-on', r.person);

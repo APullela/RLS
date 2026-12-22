@@ -533,8 +533,21 @@ body.scoped #radarHud { display: none; }
 #crosshair[data-w="pistol"] { width: 60px; height: 60px; margin: -30px 0 0 -30px; }
 #crosshair.locked i, #crosshair.locked::after, #crosshair.dronelock i, #crosshair.dronelock::after { background: var(--accent); }
 #crosshair.locked, #crosshair.dronelock { filter: drop-shadow(0 0 6px rgba(255, 69, 58, 0.8)); }
+#crosshair.locked.friendly i, #crosshair.locked.friendly::after { background: var(--ok); }
+#crosshair.locked.friendly { filter: drop-shadow(0 0 6px rgba(48, 209, 88, 0.8)); }
 #crosshair.locked.headlock::after { width: 12px; height: 12px; margin: -6px 0 0 -6px; background: var(--accent2); }
 #crosshair.kick { transform: translateY(-6px) scale(1.12); }
+#targetId {
+  position: absolute; left: 50%; top: calc(50% - 64px); transform: translate(-50%, -100%);
+  display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 7px; border-radius: 4px;
+  background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(255, 69, 58, 0.65);
+  font: 700 13px var(--display); letter-spacing: 0.08em; text-transform: uppercase; color: #fff; white-space: nowrap; pointer-events: none;
+}
+#targetId .dot { width: 10px; height: 10px; }
+#targetId em { font-style: normal; font-size: 10px; letter-spacing: 0.12em; color: var(--muted); margin-left: 2px; }
+#targetId.friend { border-color: rgba(48, 209, 88, 0.75); color: #b8f5c6; }
+#targetId.friend em { color: var(--ok); }
+#targetId.down { opacity: 0.6; border-color: var(--line2); }
 
 #hitmarker { position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; opacity: 0; }
 #hitmarker i { position: absolute; left: 50%; top: 50%; width: 3px; height: 12px; background: #fff; box-shadow: 0 0 4px #000; }
