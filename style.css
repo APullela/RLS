@@ -473,7 +473,8 @@ body.is-host .host-only { display: flex !important; }
 #tapeMarks { position: absolute; inset: 0; }
 #tapeMarks b { position: absolute; bottom: 0; width: 0; height: 0; transform: translateX(-50%); border: 6px solid transparent; border-bottom: 9px solid var(--c, var(--accent)); filter: drop-shadow(0 0 3px var(--c, var(--accent))); }
 #tapeMarks b.zone { --c: #5ac8fa; border-bottom-color: #5ac8fa; }
-#tapeMarks b small { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); font: 700 9px var(--mono); color: #fff; white-space: nowrap; }
+#tapeMarks b small { position: absolute; bottom: 1px; left: 50%; transform: translateX(-50%); font: 700 9px/11px var(--mono); color: #fff; white-space: nowrap; background: rgba(0, 0, 0, 0.62); padding: 0 3px; border-radius: 3px; }
+#tapeMarks b:not(.mate) small:empty { display: none; }
 .tape-center { position: absolute; left: 50%; top: 13px; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); }
 
 #radarHud {
@@ -832,7 +833,10 @@ body.practice .not-practice { display: none !important; }
 @keyframes rotor { 50% { transform: scaleX(0.35); } }
 @keyframes droneboom { to { transform: translateY(30px) rotate(25deg) scale(0.6); opacity: 0; } }
 @keyframes blast { 40% { opacity: 1; } to { transform: translate(-50%, -50%) scale(1.4); opacity: 0; } }
-#tapeMarks b.drone { --c: #ff9f0a; border-bottom-color: #ff9f0a; }
+#tapeMarks b.dmark { --c: #ff9f0a; border-bottom-color: #ff9f0a; } /* not .drone: that is the flying drone */
+#tapeMarks b.mate { border-width: 5px; border-bottom-width: 7px; filter: none; }
+#tapeMarks b.mate small { color: var(--c); font-family: var(--display); letter-spacing: 0.02em; }
+#tapeMarks b.mate.down { opacity: 0.45; }
 
 /* landscape on a phone: ask for portrait instead of squashing the HUD */
 #rotate { display: none; position: fixed; z-index: 20; }

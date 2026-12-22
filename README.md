@@ -44,6 +44,7 @@ The host can also set starting HP, the time limit, the zone size, the spread-out
 - **Grenades:** hold to charge the throw distance (8–40 m), release to throw in the direction you face. The target gets a warning with an arrow.
 - **Supply drops** appear on the compass. Walk within 8 m to claim armour plus a bonus item.
 - Three kills in a row unlock a **scan** that shows enemies on your compass.
+- In team games your **teammates** show on your radar and compass with their distance. Enemies never do, except through a scan.
 - A dropped connection gets 45 s to rejoin before the player is out.
 - **Kill cam:** each eliminating shot sends a stamped photo of the moment to the player who was hit. The photo of the round's final kill goes to everyone, and each player's own kill photos appear on their results screen. Photos are held in memory only and go only to the phones in the game.
 - Round wins add up across a session and show as a trophy count in the lobby and results.

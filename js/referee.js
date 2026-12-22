@@ -44,6 +44,7 @@ export class Referee {
     this.winner = null;
     this.winnerTeam = null;
     this.lastZoneTick = 0;
+    this.lastMates = 0;
     this.nades = [];           // grenades in flight
     this.drops = [];           // supply crates on the ground
     this.dropSeq = 0;
@@ -680,6 +681,10 @@ export class Referee {
       if (this.practice) this.tickDrones(now);
       this.checkEnd(now);
     }
+    if (this.teams && (this.phase === 'playing' || this.phase === 'scatter') && now - this.lastMates >= 1000) {
+      this.lastMates = now;
+      for (const p of this.list()) if (p.connected) this.mates(p, now);
+    }
 
     if (this.dirty) this.push();
   }
@@ -732,6 +737,15 @@ export class Referee {
     this.send(p.id, { t: 'loot', items: ['Armour +50', name] });
     this.feed(`${p.name} grabbed the supply drop`);
     this.dirty = true;
+  }
+
+  /** Team games: where your teammates are, relative to you. Enemies are never included. */
+  mates(p, now) {
+    if (!p.pos || now - p.pos.t > STALE_MS) return;
+    const list = this.list()
+      .filter((q) => q !== p && q.team === p.team && q.connected && q.pos && now - q.pos.t <= STALE_MS)
+      .map((q) => ({ id: q.id, alive: q.alive, bearing: Math.round(bearing(p.pos, q.pos)), dist: Math.round(distance(p.pos, q.pos)) }));
+    this.send(p.id, { t: 'mates', list });
   }
 
   /** Earned scan: directions and distances to the nearest enemies. */

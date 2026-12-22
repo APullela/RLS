@@ -871,6 +871,10 @@ const RADAR_RANGE = 80;              // metres from the centre to the rim
 const FOV = (26 * Math.PI) / 180;    // half the camera's view, roughly
 let radarPx = 0;
 let lastRadar = 0;
+/** Teammates from the host's last update (team games only), if it is recent. */
+let mates = null;
+const liveMates = (now) => (mates && now - mates.t < 3500 && view?.settings.teams === 2 && (view.phase === 'playing' || view.phase === 'scatter') ? mates.list : []);
+
 function drawRadar(now, h, zoneInfo) {
   if (now - lastRadar < 60) return;
   lastRadar = now;
@@ -931,6 +935,14 @@ function drawRadar(now, h, zoneInfo) {
       g.fillStyle = '#30d158'; g.strokeStyle = 'rgba(0, 0, 0, 0.6)'; g.lineWidth = dpr;
       g.fillRect(x - s / 2, y - s / 2, s, s); g.strokeRect(x - s / 2, y - s / 2, s, s);
     }
+  }
+  for (const t of liveMates(now)) {
+    const p = view.players.find((q) => q.id === t.id);
+    if (!p) continue;
+    const [x, y] = xy(t.bearing, t.dist);
+    g.beginPath(); g.arc(x, y, 4 * dpr, 0, Math.PI * 2);
+    g.fillStyle = t.alive ? COLORS[p.color]?.hex || '#fff' : 'rgba(120, 120, 120, 0.7)'; g.fill();
+    g.lineWidth = 1.5 * dpr; g.strokeStyle = TEAMS[p.team]?.hex || '#fff'; g.stroke();
   }
   for (const d of view.phase === 'playing' ? view.drones || [] : []) {
     const [x, y] = xy(droneBearing(d, hostNow()), DRONE.dist);
@@ -1054,10 +1066,11 @@ function hudFrame() {
 
   // markers on the tape: scan targets and the zone centre
   let marks = '';
-  const place = (b, cls, label, color) => {
+  const place = (b, cls, label, color, edge = true) => {
     if (h == null) return;
     let rel = ((b - h + 540) % 360) - 180;
     const half = tapeW / 2 / PPD - 4;
+    if (!edge && Math.abs(rel) > half) return; // only when in view
     rel = Math.max(-half, Math.min(half, rel));
     marks += `<b class="${cls}" style="left:${tapeW / 2 + rel * PPD}px;${color ? `--c:${color};border-bottom-color:${color}` : ''}"><small>${label}</small></b>`;
   };
@@ -1065,7 +1078,11 @@ function hudFrame() {
     for (const t of scanData.targets) place(t.bearing, '', `${t.dist}m`, COLORS[t.color]?.hex);
   }
   if (view.drones?.length && view.phase === 'playing') {
-    for (const d of view.drones) place(droneBearing(d, hostNow()), 'drone', 'drone');
+    for (const d of view.drones) place(droneBearing(d, hostNow()), 'dmark', 'drone');
+  }
+  for (const t of liveMates(now)) {
+    const p = view.players.find((q) => q.id === t.id);
+    if (p) place(t.bearing, `mate${t.alive ? '' : ' down'}`, `${esc(p.name.slice(0, 8))} ${t.dist}m`, TEAMS[p.team]?.hex, false);
   }
   if (sensors.pos && view.drops?.length && view.phase === 'playing') {
     for (const d of view.drops) place(bearing(sensors.pos, d), 'drop', `crate ${Math.round(distance(sensors.pos, d))}m`);
@@ -1434,6 +1451,9 @@ function onServerMsg(msg) {
       }
       break;
     }
+    case 'mates':
+      mates = { list: msg.list, t: Date.now() };
+      break;
     case 'scan':
       if (!scanData || scanData.until !== msg.until) sfx.scan();
       scanData = { targets: msg.targets, until: msg.until };

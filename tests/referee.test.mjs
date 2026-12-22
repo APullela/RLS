@@ -510,3 +510,29 @@ console.log('all referee tests passed');
     assert.equal(ph.victim, 'A');
   }
 }
+
+// Team games: each player hears where their teammates are, never where the enemy is
+{
+  const g = setup({ players: ['H', 'A', 'B', 'C'] });
+  g.ref.handle('H', { t: 'settings', teams: 2 });
+  g.ref.handle('H', { t: 'start' });
+  g.advance(1000);
+  for (const id of ['H', 'A', 'B', 'C']) {
+    const m = g.last(id, 'mates');
+    const want = [...g.ref.players.values()].filter((p) => p.team === g.p(id).team && p.id !== id).map((p) => p.id);
+    assert.deepEqual(m?.list.map((x) => x.id).sort(), want.sort(), `${id} hears only teammates`);
+    for (const x of m.list) {
+      assert.equal(x.dist, Math.round(distance(g.p(id).pos, g.p(x.id).pos)));
+      assert.equal(x.bearing, Math.round(bearing(g.p(id).pos, g.p(x.id).pos)));
+    }
+  }
+  const n = g.inbox.get('H').filter((m) => m.t === 'mates').length;
+  g.advance(250);
+  assert.equal(g.inbox.get('H').filter((m) => m.t === 'mates').length, n, 'about once a second');
+}
+{
+  const g = setup({ players: ['H', 'A', 'B'] });
+  g.ref.handle('H', { t: 'start' });
+  g.advance(1500);
+  assert.equal(g.last('H', 'mates'), undefined, 'free-for-all has no teammates');
+}
