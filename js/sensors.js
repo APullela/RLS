@@ -1,6 +1,6 @@
 // Compass heading of the back camera, and GPS position.
 
-export const sensors = { heading: null, headingAt: 0, pitch: null, pos: null, onPos: null };
+export const sensors = { heading: null, headingAt: 0, headingAcc: null, pitch: null, pos: null, onPos: null };
 
 const RAD = Math.PI / 180;
 let sx = 0, sy = 0, hasHeading = false;
@@ -51,6 +51,8 @@ export function startCompass() {
     if (e.beta != null) setPitch(cameraPitch(e.beta, e.gamma || 0));
     // iOS gives a true-north heading that already accounts for the camera direction.
     if (typeof e.webkitCompassHeading === 'number' && !Number.isNaN(e.webkitCompassHeading)) {
+      // iOS also says how sure it is, in degrees; -1 means the compass needs calibrating.
+      if (typeof e.webkitCompassAccuracy === 'number') sensors.headingAcc = e.webkitCompassAccuracy;
       setHeading(e.webkitCompassHeading);
       return;
     }

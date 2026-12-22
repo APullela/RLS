@@ -1040,7 +1040,7 @@ function droneBoom(id) {
 }
 
 let scanData = null;
-let lastBeat = 0;
+let lastBeat = 0, lastCompassNag = 0;
 let lastCountdown = null;
 
 function hudFrame() {
@@ -1083,11 +1083,17 @@ function hudFrame() {
   drawRadar(now, h, zoneInfo);
   drawDrones(h);
 
-  $('#headingText').textContent = compassLabel(h);
+  const ca = sensors.headingAcc; // only iPhones report this
+  const shaky = ca != null && (ca < 0 || ca > 25);
+  $('#headingText').textContent = compassLabel(h) + (shaky && h != null ? (ca < 0 ? ' · uncalibrated' : ` ±${Math.round(ca)}°`) : '');
+  if (shaky && view.phase === 'playing' && now - lastCompassNag > 45000 && !$('#banner').classList.contains('show')) {
+    lastCompassNag = now;
+    banner('Compass unsure', '', 'Wave your phone in a figure 8 to steady your aim', 2400);
+  }
   const stale = !sensors.pos || now - sensors.pos.t > 12000;
   $('#gpsText').textContent = stale ? 'GPS: searching' : `GPS ±${Math.round(sensors.pos.acc)} m`;
   $('#gpsText').classList.toggle('bad', stale || sensors.pos.acc > 20);
-  $('#headingText').classList.toggle('bad', h == null);
+  $('#headingText').classList.toggle('bad', h == null || shaky);
 
   // grenade charge and incoming warning
   if (charge != null) {
