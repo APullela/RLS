@@ -9,8 +9,11 @@
   <meta name="description" content="Real-world laser tag with your phone's camera. Host a game, share the code, last one standing wins.">
   <title>Camera Tag</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23ff453a' stroke-width='6'/%3E%3Cpath d='M32 2v18M32 44v18M2 32h18M44 32h18' stroke='%23ff453a' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23ff453a'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.bunny.net">
+  <link rel="stylesheet" href="https://fonts.bunny.net/css?family=chakra-petch:500,600,700&display=swap">
   <link rel="stylesheet" href="style.css">
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
   <script type="module" src="js/app.js"></script>
@@ -18,48 +21,73 @@
 <body data-screen="home">
   <div id="camWrap"><video id="cam" playsinline muted autoplay></video></div>
 
+  <div id="bgTopo" aria-hidden="true"></div>
+
   <!-- ============ Home ============ -->
   <section id="home" class="screen active">
     <div class="panel">
       <div class="hero">
-        <div class="logo" aria-hidden="true"><span></span></div>
-        <h1>CAMERA<b>TAG</b></h1>
-        <p class="sub">Real-world laser tag. Your phone is the blaster.<br>Last one standing wins.</p>
-      </div>
-
-      <label class="field">Callsign
-        <input id="name" maxlength="16" autocomplete="off" enterkeyhint="done" placeholder="e.g. Viper">
-      </label>
-
-      <button id="rejoinBtn" class="primary big" hidden>Rejoin game</button>
-      <button id="hostBtn" class="primary big">Host a game</button>
-
-      <div class="divider"><span>or join a friend</span></div>
-      <div class="join-row">
-        <input id="codeIn" placeholder="CODE" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
-        <button id="joinBtn">Join</button>
-      </div>
-      <button id="practiceBtn" class="ghost">Practice solo</button>
-      <p id="homeMsg" class="msg" role="status"></p>
-      <div id="inAppWarn" class="warn" hidden>
-        <strong>Open this in Safari or Chrome.</strong>
-        This app's built-in browser can't use the camera. <span id="inAppHow"></span>
-      </div>
-      <p class="hint center">Tapping Host or Join asks for your camera, location and motion sensors.</p>
-
-      <details class="how">
-        <summary>How to play</summary>
-        <div class="how-grid">
-          <div><b>1 · Suit up</b>Everyone wears a plain, bright shirt in their game colour.</div>
-          <div><b>2 · Go outside</b>Open space, players spread 10 m+ apart. GPS needs the sky.</div>
-          <div><b>3 · Aim</b>Put the crosshair on a player. Red means a person is in your sights.</div>
-          <div><b>4 · Fire</b>A hit needs the camera, GPS + compass, and the shirt colour to agree.</div>
-          <div><b>Headshots</b>Aim at the head for up to 2× damage.</div>
-          <div><b>Reload &amp; heal</b>Watch your ammo. Medkits heal 40 HP but take 3 s.</div>
-          <div><b>Streaks</b>3 kills in a row unlocks a scan that shows nearby enemies.</div>
-          <div><b>Modes</b>Elimination, Deathmatch with respawns, or Battle royale with a shrinking zone.</div>
+        <div class="radar" aria-hidden="true">
+          <div class="sweep"></div>
+          <i class="blip" style="--x:68%;--y:28%;--d:0.3s"></i>
+          <i class="blip" style="--x:27%;--y:63%;--d:1.4s"></i>
+          <i class="blip" style="--x:77%;--y:71%;--d:2.3s"></i>
+          <span class="rc"></span>
         </div>
-      </details>
+        <p class="badge"><span class="live"></span>Real-world laser tag</p>
+        <h1 class="title">CAMERA<b>TAG</b></h1>
+        <p class="sub">Your phone is the blaster. Your friends are the targets. Last one standing wins.</p>
+        <div class="chips">
+          <span><i data-icon="camera"></i>Camera aim</span>
+          <span><i data-icon="compass"></i>GPS + compass</span>
+          <span><i data-icon="shirt"></i>Shirt ID</span>
+        </div>
+      </div>
+
+      <div class="card tac">
+        <label class="field">Callsign
+          <span class="input-ico"><i data-icon="target"></i><input id="name" maxlength="16" autocomplete="off" enterkeyhint="done" placeholder="e.g. Viper"></span>
+        </label>
+
+        <button id="rejoinBtn" class="primary big" hidden>Rejoin game</button>
+        <button id="hostBtn" class="primary big"><i data-icon="play"></i>Host a game</button>
+
+        <div class="divider"><span>or join a friend</span></div>
+        <div class="join-row">
+          <input id="codeIn" placeholder="CODE" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+          <button id="joinBtn">Join</button>
+        </div>
+        <p id="homeMsg" class="msg" role="status"></p>
+        <div id="inAppWarn" class="warn" hidden>
+          <strong>Open this in Safari or Chrome.</strong>
+          This app's built-in browser can't use the camera. <span id="inAppHow"></span>
+        </div>
+        <p class="hint center fine">Host and Join ask for camera, location and motion access.</p>
+      </div>
+
+      <button id="practiceBtn" class="practice">
+        <i data-icon="crosshair"></i>
+        <span><b>Practice solo</b><small>Try every control on your own</small></span>
+        <em>›</em>
+      </button>
+
+      <h2 class="sect"><i data-icon="bolt"></i>Arsenal</h2>
+      <div id="arsenal" class="arsenal"></div>
+
+      <h2 class="sect"><i data-icon="target"></i>Game modes</h2>
+      <div class="modes">
+        <div class="mode"><i data-icon="skull"></i><b>Elimination</b><span>One life. Last one standing.</span></div>
+        <div class="mode"><i data-icon="respawn"></i><b>Deathmatch</b><span>Respawns. Most kills wins.</span></div>
+        <div class="mode"><i data-icon="zone"></i><b>Battle royale</b><span>The GPS zone closes in.</span></div>
+      </div>
+
+      <h2 class="sect"><i data-icon="users"></i>How it works</h2>
+      <ol class="steps">
+        <li><i data-icon="shirt"></i><div><b>Suit up</b>Everyone wears a plain, bright shirt in their game colour.</div></li>
+        <li><i data-icon="pin"></i><div><b>Spread out</b>Play outside, 10 m or more apart. GPS needs open sky.</div></li>
+        <li><i data-icon="crosshair"></i><div><b>Aim and fire</b>The camera, compass and shirt colour must all agree for a hit. Headshots do up to 2×.</div></li>
+        <li><i data-icon="crate"></i><div><b>Loot and survive</b>Grab supply drops, throw grenades, heal up, and chain kills to unlock a scan.</div></li>
+      </ol>
 
       <div class="home-foot">
         <label class="toggle"><input type="checkbox" id="soundToggle"> <span>Sound</span></label>
@@ -71,10 +99,19 @@
   <!-- ============ Lobby ============ -->
   <section id="lobby" class="screen">
     <div class="panel">
-      <div class="code-box">
-        <span>Join code</span>
-        <strong id="codeOut">-----</strong>
-        <button id="shareBtn" class="ghost small not-practice">Share invite link</button>
+      <div class="lobby-head">
+        <button id="leaveBtn" class="icon-btn" aria-label="Leave">‹</button>
+        <div class="lh-text"><p class="kicker">Lobby</p><p id="lobbyTitle" class="lh">Squad up</p></div>
+        <span id="squadCount" class="pill"></span>
+      </div>
+
+      <div class="ticket tac">
+        <div class="tk-main">
+          <span id="codeLbl" class="lbl">Join code</span>
+          <strong id="codeOut">-----</strong>
+          <button id="shareBtn" class="small not-practice"><i data-icon="share"></i>Share invite</button>
+        </div>
+        <div id="qr" class="qr not-practice" aria-label="QR code to join"></div>
       </div>
 
       <div class="step">
@@ -83,29 +120,30 @@
         <p id="permHint" class="msg" role="status"></p>
       </div>
 
-      <button id="aimTestBtn" class="small" disabled>Test aim &amp; shirt colours</button>
+      <button id="aimTestBtn" class="wide" disabled><i data-icon="target"></i>Test aim &amp; shirt colours</button>
 
-      <h2>Loadout</h2>
+      <h2 class="sect not-practice"><i data-icon="users"></i>Squad</h2>
+      <ul id="playerList" class="plist"></ul>
+      <button id="teamBtn" class="small" hidden>Switch team</button>
+
+      <h2 class="sect"><i data-icon="bolt"></i>Loadout</h2>
       <div id="weaponPick" class="weapons"></div>
 
       <div class="not-practice">
-        <h2>Your colour: <span id="myColorName"></span></h2>
+        <h2 class="sect"><i data-icon="shirt"></i>Your colour <span id="myColorName"></span></h2>
         <p class="hint">Wear something this colour on your chest. Plain and bright works best.</p>
         <div id="colorPick"></div>
       </div>
 
       <div class="not-practice">
-        <h2>Game</h2>
+        <h2 class="sect"><i data-icon="target"></i>Game</h2>
         <div id="settingsBox" class="settings"></div>
       </div>
 
-      <h2 class="not-practice">Squad <span id="squadCount" class="hint"></span></h2>
-      <ul id="playerList" class="plist"></ul>
-      <button id="teamBtn" class="small" hidden>Switch team</button>
-
-      <button id="startBtn" class="primary big host-only" disabled>Start game</button>
-      <p id="lobbyMsg" class="msg" role="status"></p>
-      <button id="leaveBtn" class="ghost">Leave</button>
+      <div class="start-bar">
+        <p id="lobbyMsg" class="msg" role="status"></p>
+        <button id="startBtn" class="primary big host-only" disabled><i data-icon="play"></i>Start game</button>
+      </div>
     </div>
   </section>
 
@@ -133,6 +171,7 @@
     <div id="zoneEdge"></div>
     <div id="hurtFlash"></div>
     <div id="muzzle"></div>
+    <div id="visor" aria-hidden="true"></div>
 
     <div class="hud-top">
       <div class="hud-row">
@@ -178,7 +217,7 @@
           </button>
         </div>
         <div class="fire-wrap">
-          <div class="weapon-row"><span id="weaponName">Rifle</span><button id="zoomBtn" class="tiny">Scope</button></div>
+          <div class="weapon-row"><span id="weaponGun" class="wgun"></span><span id="weaponName">Rifle</span><button id="zoomBtn" class="tiny">Scope</button></div>
           <button id="fireBtn" aria-label="Fire">FIRE</button>
         </div>
         <button id="reloadBtn" class="side" aria-label="Reload">

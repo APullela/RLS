@@ -5,6 +5,7 @@ import { analyzeFrame } from './vision.js';
 import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint } from './permissions.js';
 import { Net, LocalNet, cleanCode } from './net.js';
 import { sfx, unlockAudio, audio, setSound } from './sound.js';
+import { paintIcons, weaponSvg, icon, topoDataUrl } from './art.js';
 
 const $ = (s) => document.querySelector(s);
 const video = $('#cam');
@@ -60,6 +61,22 @@ function esc(s) {
 }
 
 /* ================= home ================= */
+
+paintIcons();
+// The contour map takes a moment to draw, so let the page show first.
+setTimeout(() => {
+  try { $('#bgTopo').style.setProperty('--topo', `url(${topoDataUrl()})`); } catch { /* no canvas */ }
+}, 60);
+
+const TAGS = {
+  rifle: ['All-rounder', 'Auto'], smg: ['Close range', 'Auto'], shotgun: ['Up close', 'Huge hits'],
+  sniper: ['Long range', '3× scope'], pistol: ['Precise', 'Fast reload'],
+};
+$('#arsenal').innerHTML = WEAPON_IDS.map((id) => {
+  const w = WEAPONS[id];
+  return `<div class="arm">${weaponSvg(id)}<b>${w.name}</b><span>${w.blurb}</span>
+    <div class="tagline">${(TAGS[id] || []).map((t) => `<i>${t}</i>`).join('')}<i>${w.dmg} dmg</i><i>${w.range[1]} m</i></div></div>`;
+}).join('');
 
 $('#name').value = localStorage.getItem('camtag-name') || '';
 const urlCode = cleanCode(new URLSearchParams(location.search).get('code'));
@@ -217,10 +234,26 @@ document.addEventListener('visibilitychange', () => {
 
 /* ================= lobby ================= */
 
+function drawQr(url) {
+  const box = $('#qr');
+  if (!window.qrcode || document.body.classList.contains('practice')) { box.hidden = true; return; }
+  try {
+    const q = window.qrcode(0, 'M');
+    q.addData(url);
+    q.make();
+    box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  } catch { box.hidden = true; }
+}
+
 function enterLobby(code) {
   renderPerms();
   $('#codeOut').textContent = code;
   document.body.classList.toggle('is-host', !!net.isHost);
+  drawQr(`${location.origin}${location.pathname}?code=${code}`);
+  if (document.body.classList.contains('practice')) {
+    $('#codeLbl').textContent = 'Training range';
+    $('#lobbyTitle').textContent = 'Practice';
+  }
   show('lobby');
 }
 
@@ -228,7 +261,7 @@ $('#shareBtn').addEventListener('click', async () => {
   const url = `${location.origin}${location.pathname}?code=${net.code}`;
   try {
     if (navigator.share) await navigator.share({ title: 'Camera Tag', text: `Join my Camera Tag game: ${net.code}`, url });
-    else { await navigator.clipboard.writeText(url); $('#shareBtn').textContent = 'Link copied'; }
+    else { await navigator.clipboard.writeText(url); $('#shareBtn').innerHTML = `${icon('check')}Link copied`; }
   } catch { /* cancelled */ }
 });
 
@@ -271,7 +304,7 @@ function renderWeapons() {
   $('#weaponPick').innerHTML = WEAPON_IDS.map((id) => {
     const w = WEAPONS[id];
     return `<button class="wcard ${id === cur ? 'sel' : ''}" data-w="${id}">
-      <span class="wn">${w.name}</span><span class="wb">${w.blurb}</span>${weaponStats(w)}
+      ${weaponSvg(id)}<span class="wn">${w.name}</span><span class="wb">${w.blurb}</span>${weaponStats(w)}
     </button>`;
   }).join('');
 }
@@ -313,6 +346,13 @@ $('#settingsBox').addEventListener('click', (e) => {
   net.toHost({ t: 'settings', [k]: v });
 });
 
+const SHIRT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3 3 6l2 5 2-1v11h10V10l2 1 2-5-5-3c-.6 1.8-2.2 3-4 3s-3.4-1.2-4-3z"/></svg>';
+function initials(n) {
+  const words = n.trim().split(/\s+/).filter(Boolean);
+  const pick = words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '?').slice(0, 2);
+  return pick.toUpperCase();
+}
+
 function renderLobby() {
   const players = view.players;
   const m = mine();
@@ -329,7 +369,7 @@ function renderLobby() {
     b.style.setProperty('--c', c.hex);
     b.disabled = !!owner && owner.id !== me.id;
     b.setAttribute('aria-label', owner ? `${c.name}: ${owner.name}` : c.name);
-    if (owner && owner.id !== me.id) b.innerHTML = `<span class="tk">${esc(owner.name.slice(0, 3))}</span>`;
+    b.innerHTML = SHIRT + `<span class="tk">${owner ? esc(owner.id === me.id ? 'You' : owner.name.slice(0, 5)) : c.name}</span>`;
     b.addEventListener('click', () => net.toHost({ t: 'color', color: i }));
     pick.appendChild(b);
   });
@@ -345,9 +385,11 @@ function renderLobby() {
   const order = teams ? [...players].sort((a, b) => a.team - b.team) : players;
   $('#playerList').innerHTML = order.map((p) => `
     <li${teams ? ` class="team" style="--tc:${TEAMS[p.team].hex}"` : ''}>
-      <span class="dot" style="--c:${COLORS[p.color].hex}"></span>
-      <span class="pname">${esc(p.name)}${p.host ? ' <em>host</em>' : ''}${p.id === me.id ? ' <em>you</em>' : ''}${teams ? ` <em class="tn">${TEAMS[p.team].name}</em>` : ''}</span>
-      <span class="pw">${WEAPONS[p.weapon].name}</span>
+      <span class="av" style="--c:${COLORS[p.color].hex}">${esc(initials(p.name))}</span>
+      <span class="pinfo">
+        <span class="pname">${esc(p.name)}${p.host ? '<em>host</em>' : ''}${p.id === me.id ? '<em>you</em>' : ''}${teams ? `<em class="tn">${TEAMS[p.team].name}</em>` : ''}</span>
+        <span class="pmeta">${weaponSvg(p.weapon)}${WEAPONS[p.weapon].name} · ${COLORS[p.color].name}</span>
+      </span>
       <span class="pstate ${p.ready ? 'ok' : ''}">${p.ready ? 'Ready' : 'Setting up'}</span>
     </li>`).join('');
 
@@ -570,6 +612,7 @@ async function runLockLoop() {
       lock = { ...r, t: Date.now() };
       const c = $('#crosshair');
       c.classList.toggle('locked', r.person);
+      document.body.classList.toggle('locked-on', r.person);
       c.classList.toggle('headlock', r.person && r.head);
     } catch { /* ignore */ }
     await new Promise((res) => setTimeout(res, 40));
@@ -804,7 +847,12 @@ function renderGame() {
   $('#vignette').classList.toggle('on', m.alive && m.hp / max <= 0.3);
 
   const w = WEAPONS[m.weapon];
-  $('#weaponName').textContent = w.name;
+  const wg = $('#weaponGun');
+  if (wg.dataset.w !== m.weapon) {
+    wg.dataset.w = m.weapon;
+    wg.innerHTML = weaponSvg(m.weapon);
+    $('#weaponName').textContent = w.name;
+  }
   $('#crosshair').dataset.w = m.weapon;
   $('#zoomBtn').hidden = w.zoom <= 1;
   if (w.zoom <= 1 && zoom > 1) setZoom(1);
