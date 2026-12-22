@@ -3,6 +3,20 @@
 const PREFIX = 'camtag-v1-';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+// PeerJS's own relay (TURN) servers no longer exist, so phones must reach each other directly.
+// Several STUN providers, in case a network blocks one of them.
+const PEER_OPTS = {
+  config: {
+    iceServers: [
+      { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'stun:global.stun.twilio.com:3478' },
+    ],
+  },
+};
+
+export const LINK_FAILED = "Found the game, but your phone couldn't link to the host's. Some mobile networks block this: have the host turn on their phone's hotspot, join it, then try again.";
+
 export function makeCode() {
   let s = '';
   const r = crypto.getRandomValues(new Uint8Array(5));
@@ -35,7 +49,7 @@ export class Net {
     return new Promise((resolve, reject) => {
       const attempt = (n) => {
         const code = makeCode();
-        const peer = new window.Peer(PREFIX + code);
+        const peer = new window.Peer(PREFIX + code, PEER_OPTS);
         peer.on('open', (id) => {
           this.peer = peer; this.id = id; this.code = code; this.isHost = true;
           resolve(code);
@@ -64,20 +78,24 @@ export class Net {
   join(code) {
     return new Promise((resolve, reject) => {
       let done = false;
+      let found = false;  // reached the matchmaking server, and no "no such game" came back
       const fail = (e) => { if (!done) { done = true; peer.destroy(); reject(e); } };
-      const peer = new window.Peer();
+      const peer = new window.Peer(PEER_OPTS);
       peer.on('open', (id) => {
         this.peer = peer; this.id = id; this.code = code;
+        found = true;
         const conn = peer.connect(PREFIX + code, { reliable: true });
+        conn.on('iceStateChanged', (s) => { if (s === 'failed') fail(new Error(LINK_FAILED)); });
+        conn.on('error', (e) => { if (e?.type === 'negotiation-failed') fail(new Error(LINK_FAILED)); });
         conn.on('open', () => { if (done) return; done = true; this.hostConn = conn; resolve(); });
         conn.on('data', (d) => this.h.onServerMsg(d));
         conn.on('close', () => { if (this.hostConn) this.h.onHostGone(this); });
       });
       peer.on('error', (e) => {
-        if (!done) fail(new Error(e.type === 'peer-unavailable' ? 'No game found with that code.' : friendly(e)));
+        if (!done) fail(new Error(e.type === 'peer-unavailable' ? 'No game found with that code.' : e.type === 'negotiation-failed' ? LINK_FAILED : friendly(e)));
         else if (e.type === 'network' || e.type === 'peer-unavailable') this.h.onHostGone(this);
       });
-      setTimeout(() => fail(new Error('Timed out connecting. Check the code and your connection.')), 15000);
+      setTimeout(() => fail(new Error(found ? LINK_FAILED : 'Timed out reaching the matchmaking server. Check your internet connection.')), 15000);
     });
   }
 

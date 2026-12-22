@@ -94,5 +94,6 @@ node tests/referee.test.mjs
 - Phone compasses drift. Wave the phone in a figure 8 before playing.
 - Hits count through walls and trees if the camera still sees the person.
 - Similar colours (for example Cyan and Blue) can be confused in poor light. Pick colours far apart when possible.
-- If the host's phone leaves or loses signal, the game ends for everyone.
+- There is no relay (TURN) server, so phones must reach each other directly. Some mobile networks block that; the join screen then says so. The fix is to have everyone join one phone's hotspot (or the same Wi-Fi).
+- If the host's phone leaves and doesn't come back within the grace period, the game ends for everyone.
 - Every phone runs the game code, so someone who edits it in their browser could send fake shots. Stopping that fully would need a central server.
