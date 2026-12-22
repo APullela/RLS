@@ -790,10 +790,11 @@ const north = { heading: 0, person: true, hue: null };
 {
   const g = setup({ mode: 'hill' });
   g.ref.handle('H', { t: 'start' });
-  const hill = g.ref.publicState().hill;
-  assert.ok(hill, 'a hill is placed');
-  assert.ok(Math.abs(distance(hill, at(15)) ) < 0.5, 'halfway between the players');
+  assert.equal(g.ref.publicState().hill, null, 'no hill to wait on while spreading out');
   g.advance(20000);
+  const hill = g.ref.publicState().hill;
+  assert.ok(hill, 'the hill appears when the fight starts');
+  assert.ok(distance(hill, at(15)) < 0.5, 'halfway between the players');
   g.advance(1000);
   assert.equal(g.p('H').stats.hill + g.p('A').stats.hill, 0, 'nobody on the hill yet');
   Object.assign(g.p('H').pos, at(14));
@@ -820,12 +821,12 @@ const north = { heading: 0, person: true, hue: null };
   const g = setup({ mode: 'hill', players: ['H', 'A', 'B', 'C'] });
   g.ref.handle('H', { t: 'settings', teams: 2 });
   g.ref.handle('H', { t: 'start' });
-  const hill = g.ref.hill;
   const ps = [...g.ref.players.values()];
   const t0 = ps.filter((p) => p.team === 0), t1 = ps.filter((p) => p.team === 1);
-  for (const p of ps) Object.assign(p.pos, destination(hill, 90, 40)); // all off the hill
   g.advance(20000);
-  assert.deepEqual(g.ref.hillScore, [0, 0]);
+  const hill = g.ref.hill;
+  for (const p of ps) Object.assign(p.pos, destination(hill, 90, 40)); // all off the hill
+  g.ref.hillScore = [0, 0]; for (const p of ps) p.stats.hill = 0;
   for (const p of t0) Object.assign(p.pos, destination(hill, 0, 3));
   g.advance(1000);
   assert.deepEqual(g.ref.hillScore, [1, 0], 'two teammates on it score the team one second');

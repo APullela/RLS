@@ -42,7 +42,7 @@ export const MODES = {
   dm:   { name: 'Deathmatch',   blurb: 'Respawn after 10 s. Most eliminations when time runs out wins.' },
   br:   { name: 'Battle royale', blurb: 'One life, and a GPS zone that shrinks. Outside it you lose HP.' },
   gun:  { name: 'Gun game',      blurb: 'Respawns. Every kill swaps your weapon for the next one. The first kill with the pistol wins.' },
-  hill: { name: 'King of the hill', blurb: 'Respawns. The hill is a GPS circle where everyone starts. Score a second for every second you hold it alone; nobody scores while it is contested. First to 60 s wins.' },
+  hill: { name: 'King of the hill', blurb: 'Respawns. When the fight starts, a hill (a GPS circle) appears in the middle of where everyone spread to. Score a second for every second you hold it alone; nobody scores while it is contested. First to 60 s wins.' },
 };
 
 /**

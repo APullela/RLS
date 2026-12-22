@@ -286,7 +286,6 @@ export class Referee {
     this.drops = [];
     this.firstBlood = false;
     this.hill = null; this.hillScore = [0, 0]; this.hillHolder = null; this.hillContested = false; this.lastHillTick = 0;
-    if (this.settings.mode === 'hill') this.placeHill();
     this.nextDropAt = this.phaseEnds + DROP.firstMs;
     this.drones = [];
     this.nextDroneAt = this.phaseEnds + DRONE.firstMs;
@@ -763,6 +762,7 @@ export class Referee {
 
     if (this.phase === 'scatter' && now >= this.phaseEnds) {
       this.phase = 'playing';
+      if (this.settings.mode === 'hill' && !this.practice) this.placeHill(now);
       this.broadcast({ t: 'announce', text: 'Fight!', kind: 'big' });
       this.dirty = true;
     }
@@ -813,9 +813,10 @@ export class Referee {
     if (this.dirty) this.push();
   }
 
-  /** King of the hill: the hill goes where the players are when the round starts. */
-  placeHill() {
-    const located = this.list().filter((q) => q.pos);
+  /** King of the hill: when the fight starts, the hill appears in the middle of where everyone has spread to,
+   *  so nobody can wait on it and everyone has about as far to go. */
+  placeHill(now = this.now()) {
+    const located = this.list().filter((q) => q.pos && q.connected && now - q.pos.t <= STALE_MS);
     if (!located.length) return;
     const lat = located.reduce((a, q) => a + q.pos.lat, 0) / located.length;
     const lon = located.reduce((a, q) => a + q.pos.lon, 0) / located.length;
@@ -825,7 +826,7 @@ export class Referee {
 
   /** Once a second: whoever is alone on the hill (or one team) scores a second; two sides on it is contested. */
   tickHill(now) {
-    if (!this.hill) { this.placeHill(); return; }
+    if (!this.hill) { this.placeHill(now); return; }
     if (now - this.lastHillTick < 1000) return;
     this.lastHillTick = now;
     const on = this.list().filter((q) => q.alive && q.connected && q.pos && now - q.pos.t <= STALE_MS

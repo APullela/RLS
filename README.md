@@ -25,7 +25,7 @@ Tap **Practice solo** on the home screen to play on your own: a 90-second drone 
 | Deathmatch | Respawn after 10 s with 5 s of protection. Most kills when time runs out wins. |
 | Battle royale | One life, and the play area (a GPS circle) shrinks. Standing outside it costs HP. |
 | Gun game | Respawns. Every kill swaps your weapon for the next: Rifle → SMG → Shotgun → Sniper → Pistol. The first kill with the pistol wins. |
-| King of the hill | Respawns. The hill is a 12 m GPS circle where the players start. Every second you hold it alone (or only your team does) scores a second; nobody scores while it is contested. First to 60 s wins, or the most when time runs out. |
+| King of the hill | Respawns. When the fight starts, a 12 m GPS circle appears in the middle of where the players spread to, so nobody can wait on it. Every second you hold it alone (or only your team does) scores a second; nobody scores while it is contested. First to 60 s wins, or the most when time runs out. |
 
 The host can also set starting HP, the time limit, the zone size, the spread-out time, **Alpha vs Bravo** teams (no friendly fire) and supply drops.
 

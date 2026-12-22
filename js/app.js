@@ -1726,7 +1726,7 @@ function onServerMsg(msg) {
       if (msg.kind === 'streak') { sfx.streak(); banner(msg.text, 'streak'); say(msg.text.replace(':', '.')); }
       else if (msg.kind === 'drop') { sfx.drop(); banner(msg.text, 'drop', 'Follow the green marker on your compass', 2400); say('Supply drop'); }
       else if (msg.kind === 'level') { sfx.streak(); vibrate([40, 30, 40]); banner(msg.text, 'streak', msg.sub || '', 2200); say(msg.text.replace(':', '.')); }
-      else if (msg.text === 'Fight!') { sfx.beep(true); banner('Fight!', 'big', view?.practice ? 'Drones incoming: find them on the radar' : '', view?.practice ? 2200 : 1200); vibrate(120); say(view?.practice ? 'Drones incoming' : 'Fight'); }
+      else if (msg.text === 'Fight!') { const hill = view?.settings.mode === 'hill'; sfx.beep(true); banner('Fight!', 'big', view?.practice ? 'Drones incoming: find them on the radar' : hill ? 'Race to the hill: gold on your compass' : '', view?.practice || hill ? 2200 : 1200); vibrate(120); say(view?.practice ? 'Drones incoming' : 'Fight'); }
       else if (msg.kind === 'hill') { sfx.streak(); vibrate([40, 30, 40]); banner(msg.text, msg.text === 'Contested!' ? '' : 'streak', msg.sub || '', 1600); say(msg.text.replace('!', '')); }
       else if (msg.text === 'Back in!') { banner('Back in!', 'big', msg.sub || '', 2000); vibrate([40, 30, 40]); say('Back in'); }
       else banner(msg.text, msg.kind === 'big' ? 'big' : '', msg.sub || '');
