@@ -182,4 +182,28 @@ const north = { heading: 0, person: true, hue: null };
   assert.equal(g.ref.phase, 'lobby');
 }
 
+// Reconnecting: a dropped player keeps their spot for the grace period
+{
+  const g = setup({ players: [] });
+  g.ref.handle('H', { t: 'join', name: 'H', token: 'th' });
+  g.ref.handle('A', { t: 'join', name: 'A', token: 'ta' });
+  for (const id of ['H', 'A']) { g.ref.handle(id, { t: 'ready', ok: true }); g.ref.handle(id, { t: 'pos', ...(id === 'H' ? at(0) : at(30)) }); }
+  g.ref.handle('H', { t: 'start' }); g.advance(20000);
+  g.ref.handle('H', { t: 'shot', ...north });
+  const hpBefore = g.p('A').hp;
+  g.ref.drop('A', 'lost connection');
+  assert.equal(g.ref.phase, 'playing', 'a dropped player does not end the game');
+  assert.equal(g.ref.publicState().players.find((p) => p.name === 'A').away, true);
+  g.advance(10000);
+  assert.equal(g.ref.handle('A2', { t: 'join', name: 'A', token: 'ta' }), 'ok', 'rejoin mid-game with the token');
+  assert.equal(g.p('A2').hp, hpBefore, 'keeps HP after rejoining');
+  assert.equal(g.p('A2').connected, true);
+  assert.equal(g.ref.players.has('A'), false);
+  assert.equal(g.ref.handle('X', { t: 'join', name: 'X', token: 'nope' }), 'kick', 'strangers still cannot join mid-game');
+  g.ref.drop('A2', 'lost connection');
+  g.advance(46000);
+  assert.equal(g.ref.phase, 'over', 'not back in time: eliminated');
+  assert.equal(g.ref.winner, 'H');
+}
+
 console.log('all referee tests passed');

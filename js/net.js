@@ -71,11 +71,11 @@ export class Net {
         const conn = peer.connect(PREFIX + code, { reliable: true });
         conn.on('open', () => { if (done) return; done = true; this.hostConn = conn; resolve(); });
         conn.on('data', (d) => this.h.onServerMsg(d));
-        conn.on('close', () => { if (this.hostConn) this.h.onHostGone(); });
+        conn.on('close', () => { if (this.hostConn) this.h.onHostGone(this); });
       });
       peer.on('error', (e) => {
         if (!done) fail(new Error(e.type === 'peer-unavailable' ? 'No game found with that code.' : friendly(e)));
-        else if (e.type === 'network' || e.type === 'peer-unavailable') this.h.onHostGone();
+        else if (e.type === 'network' || e.type === 'peer-unavailable') this.h.onHostGone(this);
       });
       setTimeout(() => fail(new Error('Timed out connecting. Check the code and your connection.')), 15000);
     });
@@ -96,6 +96,10 @@ export class Net {
   broadcast(msg) {
     for (const c of this.conns.values()) if (c.open) c.send(msg);
     this.h.onServerMsg(msg);
+  }
+
+  destroy() {
+    try { this.peer?.destroy(); } catch { /* already gone */ }
   }
 
   kick(id) {

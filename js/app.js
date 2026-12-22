@@ -22,6 +22,21 @@ let clockOffset = 0;        // host clock minus ours
 const kit = { ammo: WEAPONS[me.weapon].mag, mag: WEAPONS[me.weapon].mag, reloadUntil: 0, reloadMs: 0, medkits: MEDKITS, healUntil: 0 };
 
 const hostNow = () => Date.now() + clockOffset;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* A token lets the host recognise this player again after a dropped connection or a reload. */
+function loadSession() {
+  try {
+    const s = JSON.parse(sessionStorage.getItem('camtag-session') || 'null');
+    return s && Date.now() - s.t < 3 * 3600e3 ? s : null;
+  } catch { return null; }
+}
+function saveSession(code) {
+  sessionStorage.setItem('camtag-session', JSON.stringify({ code, token: me.token, name: me.name, t: Date.now() }));
+}
+function newToken() {
+  return crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now();
+}
 const toLocal = (t) => (t ? t - clockOffset : 0);
 const mine = () => view?.players.find((p) => p.id === me.id);
 const myWeaponId = () => mine()?.weapon || me.weapon;
@@ -49,6 +64,16 @@ function esc(s) {
 $('#name').value = localStorage.getItem('camtag-name') || '';
 const urlCode = cleanCode(new URLSearchParams(location.search).get('code'));
 if (urlCode) $('#codeIn').value = urlCode;
+const prevSession = loadSession();
+if (prevSession) {
+  $('#rejoinBtn').hidden = false;
+  $('#rejoinBtn').textContent = `Rejoin game ${prevSession.code}`;
+  $('#rejoinBtn').addEventListener('click', () => {
+    $('#codeIn').value = prevSession.code;
+    if (!$('#name').value) $('#name').value = prevSession.name;
+    join();
+  });
+}
 $('#soundToggle').checked = audio.on;
 $('#soundToggle').addEventListener('change', (e) => { setSound(e.target.checked); unlockAudio(); sfx.beep(); });
 
@@ -109,7 +134,10 @@ async function join() {
     net = new Net(handlers);
     await net.join(code);
     me.id = net.id; me.name = name;
-    net.toHost({ t: 'join', name, weapon: me.weapon });
+    const sess = loadSession();
+    me.token = sess?.code === code && sess.token ? sess.token : newToken();
+    saveSession(code);
+    net.toHost({ t: 'join', name, weapon: me.weapon, token: me.token });
     if (perm.allOk) net.toHost({ t: 'ready', ok: true });
     enterLobby(code);
     lastHostMsg = Date.now();
@@ -164,7 +192,10 @@ async function keepAwake() {
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* not supported */ }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && me.ready && (!wakeLock || wakeLock.released)) keepAwake();
+  if (document.visibilityState !== 'visible') return;
+  if (me.ready && (!wakeLock || wakeLock.released)) keepAwake();
+  // Phones often cut the connection while the screen is off: check it on return.
+  if (net && !net.isHost && !net.hostConn?.open) onHostGone(net);
 });
 
 /* ================= lobby ================= */
@@ -189,7 +220,13 @@ $('#leaveBtn').addEventListener('click', leave);
 $('#exitBtn').addEventListener('click', leave);
 $('#againBtn').addEventListener('click', () => net.toHost({ t: 'again' }));
 
-function leave() { sayBye(); location.href = location.pathname; }
+let leaving = false;
+function leave() {
+  leaving = true;
+  sayBye();
+  sessionStorage.removeItem('camtag-session');
+  location.href = location.pathname;
+}
 
 // Tell the host straight away when this page closes, instead of waiting for the timeout.
 function sayBye() {
@@ -197,7 +234,8 @@ function sayBye() {
   if (net.isHost) net.broadcast({ t: 'hostbye' });
   else net.toHost({ t: 'bye' });
 }
-window.addEventListener('pagehide', sayBye);
+// Mid-game a closed or reloaded page may come back, so only announce leaving outside a round.
+window.addEventListener('pagehide', () => { if (!view || view.phase === 'lobby' || view.phase === 'over') sayBye(); });
 
 const STAT_MAX = { dmg: 70, range: 400, rate: 1000 / 105, mag: 32 };
 function weaponStats(w) {
@@ -677,7 +715,7 @@ function onServerMsg(msg) {
     case 'tick':
       break;
     case 'hostbye':
-      if (!net.isHost) onHostGone();
+      if (!net.isHost) onHostGone(null, true);
       break;
     case 'state': {
       const prev = view?.phase;
@@ -758,10 +796,37 @@ function onServerMsg(msg) {
 }
 
 let hostGone = false;
-function onHostGone() {
-  if (hostGone) return;
+let reconnecting = false;
+
+/** Lost the host: try to get back in for up to a minute before giving up. */
+async function onHostGone(fromNet = null, final = false) {
+  if (leaving || hostGone || reconnecting) return;
+  if (fromNet && fromNet !== net) return; // an old connection closing after a reconnect
+  if (!final && net && !net.isHost && net.code) {
+    reconnecting = true;
+    $('#reconnect').hidden = false;
+    const deadline = Date.now() + 60000;
+    while (Date.now() < deadline && !leaving) {
+      try {
+        net.destroy();
+        const n = new Net(handlers);
+        await n.join(net.code);
+        net = n;
+        me.id = net.id;
+        lastHostMsg = Date.now();
+        net.toHost({ t: 'join', name: me.name, weapon: me.weapon, token: me.token });
+        if (perm.allOk) net.toHost({ t: 'ready', ok: true });
+        reconnecting = false;
+        $('#reconnect').hidden = true;
+        return;
+      } catch {
+        await sleep(3000);
+      }
+    }
+    reconnecting = false;
+  }
   hostGone = true;
-  alert('Lost connection to the host. The game has ended.');
+  alert(final ? 'The host ended the game.' : 'Lost connection to the host. The game has ended.');
   leave();
 }
 

@@ -10,6 +10,7 @@ import {
 const TIMEOUT_MS = 15000;   // a silent player is treated as gone
 const MAX_SPEED = 15;       // m/s; faster GPS jumps are ignored as spoofing or glitches
 const LAG_MS = 250;         // allowance for network delay on reloads and fire rate
+const GRACE_MS = 45000;     // a dropped player has this long to reconnect mid-game
 
 const SETTINGS = {
   mode: Object.keys(MODES),
@@ -75,7 +76,7 @@ export class Referee {
       // No positions: nobody's phone learns where the others are.
       players: this.list().map((p) => ({
         id: p.id, name: p.name, color: p.color, weapon: p.weapon,
-        hp: p.hp, alive: p.alive, connected: p.connected, ready: p.ready,
+        hp: p.hp, alive: p.alive, connected: p.connected, away: !p.connected && p.goneSince > 0, ready: p.ready,
         respawnAt: p.respawnAt, protectedUntil: p.protectedUntil, healing: p.healUntil > 0,
         stats: p.stats, host: p.id === this.hostId,
       })),
@@ -103,7 +104,7 @@ export class Referee {
 
     switch (msg.t) {
       case 'join': return this.join(from, msg, now);
-      case 'bye': if (p && !isHost) this.drop(from, 'left'); return;
+      case 'bye': if (p && !isHost) this.drop(from, 'left', true); return;
       case 'ping': return;
       case 'pos': if (p) this.position(p, msg, now); return;
 
@@ -138,6 +139,7 @@ export class Referee {
         if (!isHost || this.phase !== 'over') return;
         this.phase = 'lobby';
         this.winner = null; this.zone = null; this.endsAt = 0;
+        for (const q of this.list()) if (!q.connected) this.players.delete(q.id);
         this.list().forEach((q) => { this.freshLife(q); this.resetStats(q); this.sendKit(q); });
         this.push();
         return;
@@ -149,13 +151,16 @@ export class Referee {
 
   join(from, msg, now) {
     if (this.players.has(from)) return;
+    const token = typeof msg.token === 'string' ? msg.token.slice(0, 40) : '';
+    const known = token && this.list().find((q) => q.token === token);
+    if (known) return this.rebind(known, from, now);
     if (this.phase !== 'lobby') { this.send(from, { t: 'reject', text: 'That game has already started.' }); return 'kick'; }
     if (this.players.size >= MAX_PLAYERS) { this.send(from, { t: 'reject', text: `That game is full (${MAX_PLAYERS} players).` }); return 'kick'; }
     const used = new Set(this.list().map((q) => q.color));
     const color = COLORS.findIndex((_, i) => !used.has(i));
     const name = String(msg.name || 'Player').replace(/\s+/g, ' ').trim().slice(0, 16) || 'Player';
     const weapon = WEAPONS[msg.weapon] ? msg.weapon : DEFAULT_WEAPON;
-    const p = { id: from, name, color, weapon, connected: true, ready: false, lastSeen: now, lastShot: 0, pos: null };
+    const p = { id: from, token, name, color, weapon, connected: true, goneSince: 0, ready: false, lastSeen: now, lastShot: 0, pos: null };
     this.freshLife(p); this.resetStats(p);
     this.players.set(from, p);
     if (from !== this.hostId) this.feed(`${name} joined`);
@@ -288,19 +293,37 @@ export class Referee {
     if (this.settings.mode === 'dm') target.respawnAt = now + RESPAWN_MS;
   }
 
-  drop(id, why) {
+  /** A player's connection is gone. Mid-game they get GRACE_MS to come back, unless they left on purpose. */
+  drop(id, why, final = false) {
     const p = this.players.get(id);
-    if (!p) return;
+    if (!p || (!p.connected && !final)) return;
     if (this.phase === 'lobby') this.players.delete(id);
-    else { p.connected = false; p.alive = false; p.respawnAt = 0; }
+    else {
+      p.connected = false;
+      if (final || this.phase === 'over') { p.alive = false; p.respawnAt = 0; p.goneSince = 0; }
+      else p.goneSince = this.now();
+    }
     this.feed(`${p.name} ${why}`);
     this.checkEnd(this.now());
     this.push();
   }
 
+  /** Same player, new connection (reloaded page, dropped signal, locked phone). */
+  rebind(p, newId, now) {
+    this.players.delete(p.id);
+    p.id = newId;
+    p.connected = true;
+    p.goneSince = 0;
+    p.lastSeen = now;
+    this.players.set(newId, p);
+    this.feed(`${p.name} is back`);
+    this.push(); this.sendKit(p);
+    return 'ok';
+  }
+
   checkEnd(now) {
     if (this.phase !== 'playing' && this.phase !== 'scatter') return;
-    const connected = this.list().filter((p) => p.connected);
+    const connected = this.list().filter((p) => p.connected || p.goneSince);
     let over = false;
     if (this.settings.mode === 'dm') {
       over = now >= this.endsAt || connected.length <= 1;
@@ -327,6 +350,12 @@ export class Referee {
     const now = this.now();
     for (const p of this.list()) {
       if (p.id !== this.hostId && p.connected && now - p.lastSeen > TIMEOUT_MS) this.drop(p.id, 'lost connection');
+      if (!p.connected && p.goneSince && now - p.goneSince > GRACE_MS) {
+        p.goneSince = 0; p.alive = false; p.respawnAt = 0;
+        this.feed(`${p.name} didn't come back`);
+        this.checkEnd(now);
+        this.dirty = true;
+      }
       this.settle(p, now);
     }
 
@@ -381,4 +410,4 @@ export class Referee {
   }
 }
 
-export { TIMEOUT_MS, SETTINGS };
+export { TIMEOUT_MS, SETTINGS, GRACE_MS };

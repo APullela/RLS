@@ -31,6 +31,7 @@
         <input id="name" maxlength="16" autocomplete="off" enterkeyhint="done" placeholder="e.g. Viper">
       </label>
 
+      <button id="rejoinBtn" class="primary big" hidden>Rejoin game</button>
       <button id="hostBtn" class="primary big">Host a game</button>
 
       <div class="divider"><span>or join a friend</span></div>
@@ -99,6 +100,12 @@
       <button id="leaveBtn" class="ghost">Leave</button>
     </div>
   </section>
+
+  <div id="reconnect" class="overlay" hidden>
+    <div class="spinner"></div>
+    <h2>Reconnecting…</h2>
+    <p class="hint">Hang on, getting you back into the game. Your HP and spot are saved for 45 s.</p>
+  </div>
 
   <!-- ============ Game ============ -->
   <section id="game" class="screen">
