@@ -1,46 +1,81 @@
 # Camera Tag
 
-Real-world laser tag in a mobile web page. Your phone's camera is the scope, the screen shows a crosshair, and other players are the targets. Last player standing wins.
+Real-world laser tag in a mobile web page. Your phone's camera is the scope, the screen shows a crosshair, and other players are the targets.
 
 **Play it: https://camera-tag.vercel.app**
 
 ## Play
 
-1. Open https://camera-tag.vercel.app on your phone.
-2. One person taps **Host a game** and shares the 5-letter code or the invite link.
-3. Everyone else enters the code and taps **Join**.
-4. Each player taps **Enable camera, location & compass**, picks a colour and wears something that colour on their chest.
-5. The host picks starting HP and taps **Start game**.
-6. Put the crosshair on another player and press **FIRE**. Each hit takes 10 HP; at 0 you're out.
+1. Open https://camera-tag.vercel.app on your phone (in Safari or Chrome, not an in-app browser).
+2. One person taps **Host a game** and shares the 5-letter code, the invite link or the QR code.
+3. Everyone else enters the code and taps **Join**. Host and Join ask for camera, location and motion access straight away.
+4. Pick a weapon and a shirt colour, and wear something that colour on your chest.
+5. The host picks the mode and settings and taps **Start game** once everyone shows **Ready**.
+6. Everyone gets a few seconds to spread out. Then put the crosshair on another player and press **FIRE**.
 
-Play outdoors with players spread out at least 5–10 m apart. Up to 6 players per game (one per colour).
+Play outdoors with players at least 10 m apart. Up to 6 players per game (one per colour).
+
+Tap **Practice solo** on the home screen to try every control on your own: anyone the camera sees counts as a target.
+
+## Modes
+
+| Mode | Rules |
+| --- | --- |
+| Elimination | One life. Last player (or team) standing wins. |
+| Deathmatch | Respawn after 10 s with 5 s of protection. Most kills when time runs out wins. |
+| Battle royale | One life, and the play area (a GPS circle) shrinks. Standing outside it costs HP. |
+
+The host can also set starting HP, the time limit, the zone size, the spread-out time, **Alpha vs Bravo** teams (no friendly fire) and supply drops.
+
+## Weapons and items
+
+| Weapon | Good at |
+| --- | --- |
+| Rifle | All-rounder, full auto, 1.6× scope |
+| SMG | Close range, very fast fire |
+| Shotgun | Huge damage up close, forgiving aim |
+| Sniper | Long range, 3× scope, big headshots |
+| Pistol | Precise, fast reload |
+
+- Damage falls off with distance. Headshots (the top of the detected person) deal more.
+- Magazines run out: tap the ammo circle to reload.
+- **Medkits** heal 40 HP over 3 s; getting hit cancels the heal.
+- **Grenades:** hold to charge the throw distance (8–40 m), release to throw in the direction you face. The target gets a warning with an arrow.
+- **Supply drops** appear on the compass. Walk within 8 m to claim armour plus a bonus item.
+- Three kills in a row unlock a **scan** that shows enemies on your compass.
+- A dropped connection gets 45 s to rejoin before the player is out.
 
 ## How a hit is decided
 
 All three checks come from sensors, never from what a player says:
 
 1. **Camera:** a person-detection model (COCO-SSD, running on the phone) must see a person under the crosshair.
-2. **GPS + compass:** the host's phone checks which players stand in the direction the shooter's camera faced. The allowed error grows with GPS uncertainty and shrinks with distance.
+2. **GPS + compass:** the host's phone checks which players stand in the direction the shooter's camera faced. The allowed error grows with GPS uncertainty and with the weapon's spread.
 3. **Shirt colour:** the dominant colour on the person's chest must match a player in that direction.
    - If the colour is unreadable (black, white, patterned) or halfway between two players' colours, GPS alone decides, and only when one player is clearly the closest to the aim.
    - Anything else is a miss.
 
-The host's phone is the referee. Positions go only to the host, never to other players. The host ignores impossible GPS jumps (faster than 15 m/s) and enforces a fire-rate limit.
+The host's phone is the referee. Positions go only to the host, never to other players. The host ignores impossible GPS jumps (faster than 15 m/s), enforces each weapon's fire rate and tracks everyone's ammo.
+
+Use **Test aim & shirt colours** in the lobby to see what the camera reads before a round.
 
 ## How it's built
 
 - Static site, no build step: `index.html`, `style.css`, `js/`.
 - **Networking:** peer-to-peer WebRTC with [PeerJS](https://peerjs.com/). The host's phone is the room; the join code is its peer id. The free PeerJS cloud server only introduces phones to each other. Anyone can host, with no server or account to run.
 - **Vision:** TensorFlow.js + COCO-SSD (`lite_mobilenet_v2`), loaded from a CDN.
-- **Rules:** [js/rules.js](js/rules.js) is pure logic with no DOM or network, so it can be tested in Node.
+- **Referee:** [js/referee.js](js/referee.js) holds every game rule and has no DOM or network, so it is tested in Node.
 
 | File | Does |
 | --- | --- |
-| [js/app.js](js/app.js) | Screens, HUD, firing, and the host's referee logic |
-| [js/rules.js](js/rules.js) | Hit decision, bearings, distances, colours |
-| [js/vision.js](js/vision.js) | Person detection under the crosshair, shirt-colour reading |
+| [js/app.js](js/app.js) | Screens, lobby, HUD, firing, results |
+| [js/referee.js](js/referee.js) | The host's game state: joins, shots, damage, modes, teams, grenades, drops, reconnects |
+| [js/rules.js](js/rules.js) | Weapons, modes, the hit decision, bearings, distances, colours |
+| [js/vision.js](js/vision.js) | Person and head detection under the crosshair, shirt-colour reading |
 | [js/sensors.js](js/sensors.js) | Camera compass heading, GPS |
-| [js/net.js](js/net.js) | PeerJS rooms, join codes |
+| [js/permissions.js](js/permissions.js) | Camera, location, motion and model checks, with fixes per platform |
+| [js/net.js](js/net.js) | PeerJS rooms, join codes, the local stand-in used by practice |
+| [js/art.js](js/art.js) | Icons, weapon silhouettes, the topographic background |
 | [js/sound.js](js/sound.js) | Synthesized sound effects |
 
 ## Run locally
@@ -48,6 +83,7 @@ The host's phone is the referee. Positions go only to the host, never to other p
 ```sh
 python3 -m http.server 8765
 node tests/rules.test.mjs
+node tests/referee.test.mjs
 ```
 
 `localhost` counts as secure, so the camera works on your computer. A phone needs `https://`: deploy the folder to any static host (Vercel, Netlify, GitHub Pages on a public repo).
