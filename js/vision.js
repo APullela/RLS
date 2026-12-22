@@ -85,13 +85,14 @@ function grabVisible(video, zoom = 1) {
   return true;
 }
 
-const PERSON_MIN = 0.4; // a person box at least this sure is someone in view
+const PERSON_MIN = 0.45; // a box this sure, that no surer box of something else overlaps, is a person
 const PART_MIN = 0.2;   // a weaker one right under the crosshair is part of someone (half hidden)
 
 /**
- * Person boxes in the canvas ([x, y, w, h] in pixels, with a score), surest first. The
- * library's own detect() files each box under its single likeliest class, so someone half
- * behind a car or a bench can come back as the car; this reads the person score of every box.
+ * Boxes in the canvas ([x, y, w, h] in pixels). persons: people in view, found as the
+ * library's own detect() finds them (each box filed under its likeliest class, and a box
+ * overlapped by a surer one dropped). parts: every box with some person score, so that
+ * someone half behind a car or a bench, whom detect() files under the car, still shows.
  */
 async function people() {
   const tf = window.tf;
@@ -101,16 +102,27 @@ async function people() {
   const [scores, boxes] = await Promise.all([out[0].data(), out[1].data()]);
   const n = out[0].shape[1], classes = out[0].shape[2];
   tf.dispose(out);
-  const W = canvas.width, H = canvas.height, found = [];
+  const W = canvas.width, H = canvas.height, sure = [], some = [];
   for (let i = 0; i < n; i++) {
-    const score = scores[i * classes]; // class 0 is person
-    if (!(score >= PART_MIN)) continue;
+    let best = 0, cls = 0;
+    for (let k = 0; k < classes; k++) if (scores[i * classes + k] > best) { best = scores[i * classes + k]; cls = k; }
+    const person = scores[i * classes]; // class 0 is person
+    if (best < PERSON_MIN && person < PART_MIN) continue;
     const y0 = boxes[i * 4] * H, x0 = boxes[i * 4 + 1] * W, y1 = boxes[i * 4 + 2] * H, x1 = boxes[i * 4 + 3] * W;
-    if (x1 > x0 && y1 > y0) found.push({ score, bbox: [x0, y0, x1 - x0, y1 - y0] });
+    if (!(x1 > x0 && y1 > y0)) continue;
+    const bbox = [x0, y0, x1 - x0, y1 - y0];
+    if (best >= PERSON_MIN) sure.push({ score: best, person: cls === 0, bbox });
+    if (person >= PART_MIN) some.push({ score: person, bbox });
   }
-  found.sort((a, b) => b.score - a.score);
+  const persons = suppress(sure, 0.45).filter((b) => b.person);
+  return { persons, parts: suppress(some, 0.5) };
+}
+
+/** Greedy non-maximum suppression: the surest boxes, dropping any that overlap a kept one too much. */
+function suppress(list, iou) {
+  list.sort((a, b) => b.score - a.score);
   const kept = [];
-  for (const b of found) if (kept.length < 10 && kept.every((k) => overlap(k.bbox, b.bbox) < 0.5)) kept.push(b);
+  for (const b of list) if (kept.length < 10 && kept.every((k) => overlap(k.bbox, b.bbox) < iou)) kept.push(b);
   return kept;
 }
 
@@ -135,13 +147,13 @@ export function analyzeFrame(video, zoom = 1) {
     const none = { person: false, part: false, hue: null, head: false };
     if (!model || !grabVisible(video, zoom)) return none;
     const W = canvas.width, H = canvas.height;
-    const found = await people();
+    const { persons, parts } = await people();
     const mx = W / 2, my = H / 2;
     const under = ([x, y, w, h], tol) => mx >= x - tol && mx <= x + w + tol && my >= y - tol && my <= y + h + tol;
     const tol = W * 0.06;
     let best = null;
-    for (const p of found) {
-      if (p.score < PERSON_MIN || !under(p.bbox, tol)) continue;
+    for (const p of persons) {
+      if (!under(p.bbox, tol)) continue;
       if (!best || p.bbox[2] * p.bbox[3] > best.bbox[2] * best.bbox[3]) best = p; // nearest = biggest
     }
     if (best) {
@@ -151,7 +163,7 @@ export function analyzeFrame(video, zoom = 1) {
       const head = my >= y - tol && (my - y) / h < 0.35 - 0.2 * tall;
       return { person: true, part: false, hue: torsoHue(best.bbox, W, H), head };
     }
-    const part = found.some((p) => under(p.bbox, W * 0.02)) || skinAt(mx, my, W, H);
+    const part = parts.some((p) => under(p.bbox, W * 0.02)) || skinAt(mx, my, W, H);
     return { ...none, part };
   });
   queue = run.catch(() => {});
@@ -159,24 +171,39 @@ export function analyzeFrame(video, zoom = 1) {
 }
 
 /**
- * Skin under the crosshair: most of a small patch there, but not all of the area around it,
- * because a whole wall of skin colour (wood, brick, sand) is a surface, not someone.
+ * Skin under the crosshair: most of a patch there, and clearly less of the area around it,
+ * in a clearly different colour. Tried at three sizes, so a hand far off and a face close up
+ * both count. A wall or floor of skin colour (wood, brick, sand, murky water) is about the
+ * same everywhere, so it is a surface, not someone.
  */
 function skinAt(cx, cy, W, H) {
-  const s = Math.max(6, Math.round(W * 0.035));
-  if (skinShare(cx - s / 2, cy - s / 2, s, s, W, H) < 0.5) return false;
-  return skinShare(cx - 1.5 * s, cy - 1.5 * s, 3 * s, 3 * s, W, H) < 0.85;
+  for (const f of [0.025, 0.05, 0.1]) {
+    const s = Math.max(4, Math.round(W * f));
+    const a = patch(cx - s / 2, cy - s / 2, s, s, W, H);
+    const inner = a.skin / (a.n || 1);
+    if (inner < 0.6) continue;
+    const b = patch(cx - 1.5 * s, cy - 1.5 * s, 3 * s, 3 * s, W, H);
+    const n = b.n - a.n || 1;
+    const ring = (b.skin - a.skin) / n;
+    // Camera noise on a plain surface can fool the counts, but not the average colour.
+    const apart = Math.hypot(a.r / a.n - (b.r - a.r) / n, a.g / a.n - (b.g - a.g) / n, a.b / a.n - (b.b - a.b) / n);
+    if (ring <= Math.min(0.45, inner - 0.45) && apart >= 30) return true;
+  }
+  return false;
 }
 
-/** Share of a patch of the canvas (clipped to it) that looks like skin. */
-function skinShare(x, y, w, h, W, H) {
+/** Pixel count, skin pixel count and colour sums of a patch of the canvas (clipped to it). */
+function patch(x, y, w, h, W, H) {
   const x0 = Math.max(0, Math.round(x)), y0 = Math.max(0, Math.round(y));
   const x1 = Math.min(W, Math.round(x + w)), y1 = Math.min(H, Math.round(y + h));
-  if (x1 - x0 < 2 || y1 - y0 < 2) return 0;
+  const sum = { n: 0, skin: 0, r: 0, g: 0, b: 0 };
+  if (x1 - x0 < 1 || y1 - y0 < 1) return sum;
   const d = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
-  let skin = 0;
-  for (let i = 0; i < d.length; i += 4) if (isSkin(...hsv(d[i], d[i + 1], d[i + 2]))) skin++;
-  return skin / (d.length / 4);
+  for (let i = 0; i < d.length; i += 4) {
+    sum.n++; sum.r += d[i]; sum.g += d[i + 1]; sum.b += d[i + 2];
+    if (isSkin(...hsv(d[i], d[i + 1], d[i + 2]))) sum.skin++;
+  }
+  return sum;
 }
 
 /** [hue in degrees, saturation, value, chroma] of an RGB pixel (0-255). */

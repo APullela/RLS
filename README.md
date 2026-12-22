@@ -132,7 +132,7 @@ node tests/referee.test.mjs
 - Phone compasses drift. Wave the phone in a figure 8 before playing.
 - Hits count through walls and trees if the camera still sees the person.
 - Black, white, grey, patterned or skin-toned shirts can't be read; GPS alone then decides. Shade is fine. Plain, bright shirts work best.
-- Anything skin-coloured and small under the crosshair (a tan bag, a wooden post) counts as part of someone, so GPS alone decides. A wall or floor that colour doesn't count.
+- Something small and skin-coloured under the crosshair (a tan dog, a bag, a wooden post) can count as part of someone. GPS alone then decides, so it only hits a player who really stands that way. A wall or floor that colour doesn't count.
 - Camera zoom depends on the browser exposing it. Elsewhere scopes enlarge the picture instead, which looks softer.
 - There is no relay (TURN) server, so phones must reach each other directly. Some mobile networks block that; the join screen then says so. The fix is to have everyone join one phone's hotspot (or the same Wi-Fi).
 - The game lives on the host's phone: if the host closes it, the round ends for everyone. Short signal drops are fine: players keep retrying the host for a minute, and the host keeps a dropped player's HP and spot for 45 s.
