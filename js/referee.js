@@ -3,7 +3,7 @@
 
 import {
   COLORS, MAX_PLAYERS, WEAPONS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, HEAL_HP,
-  RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER, DRONE,
+  RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER, DRONE, PRACTICE_MS,
   droneBearing, angDiff, resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor, destination, grenadeDamage,
 } from './rules.js';
 
@@ -244,7 +244,8 @@ export class Referee {
     this.winnerTeam = null;
     this.phase = 'scatter';
     this.phaseEnds = now + this.settings.scatter * 1000;
-    this.endsAt = this.settings.mode === 'elim' || this.practice ? 0 : this.phaseEnds + this.settings.minutes * 60000;
+    this.endsAt = this.practice ? this.phaseEnds + PRACTICE_MS
+      : this.settings.mode === 'elim' ? 0 : this.phaseEnds + this.settings.minutes * 60000;
     this.zone = null;
     this.drops = [];
     this.nextDropAt = this.phaseEnds + DROP.firstMs;
@@ -524,7 +525,15 @@ export class Referee {
   }
 
   checkEnd(now) {
-    if (this.practice) return; // practice runs until the player leaves
+    if (this.practice) { // a timed drone hunt: nothing else ends it
+      if (this.phase === 'playing' && this.endsAt && now >= this.endsAt) {
+        this.phase = 'over';
+        this.winner = this.list()[0]?.id ?? null;
+        this.drones = [];
+        this.dirty = true;
+      }
+      return;
+    }
     if (this.phase !== 'playing' && this.phase !== 'scatter') return;
     const connected = this.list().filter((p) => p.connected || p.goneSince);
     let over = false;

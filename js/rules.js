@@ -46,6 +46,7 @@ export const MODES = {
  * Practice drones: virtual targets that hover at a compass bearing and a height above the
  * horizon (degrees), drifting sideways. size is how far off centre (degrees) still hits.
  */
+export const PRACTICE_MS = 90000; // one drone hunt round
 export const DRONE = { max: 3, firstMs: 1500, everyMs: 3500, hp: 40, lifeMs: 30000, size: 5, drift: [2, 7], elev: [4, 16], dist: 25 };
 export function droneBearing(d, now) {
   return (((d.b0 + (d.vb * (now - d.t0)) / 1000) % 360) + 360) % 360;

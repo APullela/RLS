@@ -426,7 +426,8 @@ function renderLobby() {
 
   if (view.practice) {
     $('#startBtn').disabled = !m?.ready;
-    setMsg($('#lobbyMsg'), m?.ready ? 'Practice: shoot down drones that appear around you (or anyone in your crosshair). Tap Start.' : 'Finishing setup…');
+    const best = Number(localStorage.getItem('camtag-best')) || 0;
+    setMsg($('#lobbyMsg'), m?.ready ? `Drone hunt: 90 seconds to shoot down as many drones as you can${best ? ` (your best: ${best})` : ''}. Tap Start.` : 'Finishing setup…');
   } else if (net.isHost) {
     const notReady = players.filter((p) => !p.ready).length;
     const oneTeam = teams && new Set(players.map((p) => p.team)).size < 2;
@@ -1022,9 +1023,9 @@ function hudFrame() {
     fireBtn.classList.toggle('locked', !canShoot());
     if (view.practice) {
       const st = mine()?.stats;
-      const acc = st?.shots ? Math.round((st.hits / st.shots) * 100) : 0;
-      pill.textContent = `DRONES ${st?.kills || 0} · ${st?.hits || 0}/${st?.shots || 0} (${acc}%)`;
-      pill.classList.remove('hot');
+      const s = Math.max(0, Math.round((view.endsAt - hostNow()) / 1000));
+      pill.textContent = `DRONES ${st?.kills || 0} · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      pill.classList.toggle('hot', s <= 10);
     } else if (view.endsAt && view.phase === 'playing') {
       const s = Math.max(0, Math.round((view.endsAt - hostNow()) / 1000));
       const extra = view.settings.mode === 'br' ? ` · ${alive} left` : view.settings.mode === 'gun' ? ` · LV ${gunLevel(mine())}/${GUN_ORDER.length}` : '';
@@ -1118,7 +1119,36 @@ function renderGame() {
   if (over) renderResults();
 }
 
+// Practice: the round's score against this phone's best.
+let practiceRound = null;
+let prevBest = 0;
+function renderPracticeResults() {
+  const m = mine();
+  if (!m) return;
+  const st = m.stats;
+  const best = Number(localStorage.getItem('camtag-best')) || 0;
+  if (practiceRound !== view.phaseEnds) {
+    practiceRound = view.phaseEnds;
+    prevBest = best;
+    if (st.kills > best) localStorage.setItem('camtag-best', String(st.kills));
+  }
+  const isNew = st.kills > prevBest && st.kills > 0;
+  const acc = st.shots ? Math.round((st.hits / st.shots) * 100) : 0;
+  $('#overKicker').textContent = 'Drone hunt · 90 s';
+  $('#winnerText').textContent = `${st.kills} drone${st.kills === 1 ? '' : 's'} down`;
+  $('#overOverlay').classList.toggle('won', isNew);
+  const champ = $('#champ');
+  champ.hidden = false;
+  champ.innerHTML = `<i class="medal">${icon('medal')}</i><b>${isNew ? 'New best!' : `Best: ${Math.max(prevBest, st.kills)}`}</b><small>${isNew && prevBest ? `Beat your old best of ${prevBest}` : isNew ? 'Your first score on this phone' : 'Down more drones to beat it'}</small>`;
+  const tile = (title, ic, value) => `<div class="award"><i>${icon(ic)}</i><div><b>${title}</b><span>${value}</span></div></div>`;
+  $('#awards').innerHTML = tile('Accuracy', 'crosshair', `${acc}%`) + tile('Hits', 'target', `${st.hits} of ${st.shots}`);
+  $('#results').innerHTML = '';
+  $('#againBtn').hidden = false;
+  $('#waitHost').hidden = true;
+}
+
 function renderResults() {
+  if (view.practice) { renderPracticeResults(); return; }
   const players = view.players;
   const w = players.find((p) => p.id === view.winner);
   const teams = view.settings.teams === 2;

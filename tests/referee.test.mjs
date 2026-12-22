@@ -319,7 +319,12 @@ const north = { heading: 0, person: true, hue: null };
   ref.handle('me', { t: 'shot', heading: 0, person: false });
   assert.equal(out.filter((m) => m.t === 'shot').at(-1).hit, false);
   t += 60000; ref.tick();
-  assert.equal(ref.phase, 'playing', 'practice keeps going');
+  assert.equal(ref.phase, 'playing', 'practice keeps going for its round');
+  t += 30000; ref.tick();
+  assert.equal(ref.phase, 'over', 'the drone hunt round ends on time');
+  assert.equal(ref.winner, 'me');
+  ref.handle('me', { t: 'again' });
+  assert.equal(ref.phase, 'lobby', 'and can be played again');
 }
 
 // Practice drones: appear once the fight starts, go down to shots at their bearing and height, fly off if ignored
