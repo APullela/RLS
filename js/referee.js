@@ -115,7 +115,7 @@ export class Referee {
         id: p.id, name: p.name, color: p.color, weapon: p.weapon, team: p.team,
         hp: p.hp, alive: p.alive, connected: p.connected, away: !p.connected && p.goneSince > 0, ready: p.ready,
         respawnAt: p.respawnAt, protectedUntil: p.protectedUntil, healing: p.healUntil > 0,
-        stats: p.stats, host: p.id === this.hostId, level: p.level || 0,
+        stats: p.stats, host: p.id === this.hostId, level: p.level || 0, wins: p.wins || 0,
       })),
     };
   }
@@ -210,7 +210,7 @@ export class Referee {
     const color = COLORS.findIndex((_, i) => !used.has(i));
     const name = String(msg.name || 'Player').replace(/\s+/g, ' ').trim().slice(0, 16) || 'Player';
     const weapon = WEAPONS[msg.weapon] ? msg.weapon : DEFAULT_WEAPON;
-    const p = { id: from, token, name, color, weapon, pick: weapon, level: 0, team: this.smallerTeam(), connected: true, goneSince: 0, ready: false, lastSeen: now, lastShot: 0, pos: null };
+    const p = { id: from, token, name, color, weapon, pick: weapon, level: 0, wins: 0, team: this.smallerTeam(), connected: true, goneSince: 0, ready: false, lastSeen: now, lastShot: 0, pos: null };
     this.freshLife(p); this.resetStats(p);
     this.players.set(from, p);
     if (from !== this.hostId) this.feed(`${name} joined`);
@@ -562,7 +562,14 @@ export class Referee {
         this.winner = ranked[0].hp > ranked[1].hp ? ranked[0].id : null;
       }
     }
-    if (over) { this.phase = 'over'; this.dirty = true; }
+    if (over) { this.phase = 'over'; this.awardWin(); this.dirty = true; }
+  }
+
+  /** A finished round counts towards the session: the winner, or everyone on the winning team, gets a win. */
+  awardWin() {
+    for (const p of this.list()) {
+      if (this.teams ? this.winnerTeam != null && p.team === this.winnerTeam : this.winner != null && p.id === this.winner) p.wins = (p.wins || 0) + 1;
+    }
   }
 
   checkTeamEnd(now, connected) {
@@ -593,6 +600,7 @@ export class Referee {
       this.phase = 'over';
       this.winnerTeam = winner;
       this.winner = null;
+      this.awardWin();
       this.dirty = true;
     }
   }

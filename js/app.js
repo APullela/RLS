@@ -426,7 +426,7 @@ function renderLobby() {
     <li${teams ? ` class="team" style="--tc:${TEAMS[p.team].hex}"` : ''}>
       <span class="av" style="--c:${COLORS[p.color].hex}">${esc(initials(p.name))}</span>
       <span class="pinfo">
-        <span class="pname">${esc(p.name)}${p.host ? '<em>host</em>' : ''}${p.id === me.id ? '<em>you</em>' : ''}${teams ? `<em class="tn">${TEAMS[p.team].name}</em>` : ''}</span>
+        <span class="pname">${esc(p.name)}${p.host ? '<em>host</em>' : ''}${p.id === me.id ? '<em>you</em>' : ''}${teams ? `<em class="tn">${TEAMS[p.team].name}</em>` : ''}${winsBadge(p)}</span>
         <span class="pmeta">${weaponSvg(p.weapon)}${WEAPONS[p.weapon].name} · ${COLORS[p.color].name}</span>
       </span>
       <span class="pstate ${p.ready ? 'ok' : ''}">${p.ready ? 'Ready' : 'Setting up'}</span>
@@ -1168,6 +1168,9 @@ function renderPracticeResults() {
   $('#waitHost').hidden = true;
 }
 
+/** Rounds won this session, shown once a player has won at least one. */
+const winsBadge = (p) => (p.wins ? `<em class="wins" title="Rounds won">${icon('trophy')}${p.wins}</em>` : '');
+
 function renderResults() {
   if (view.practice) { renderPracticeResults(); return; }
   const players = view.players;
@@ -1198,7 +1201,7 @@ function renderResults() {
   const ranked = [...players].sort((a, b) =>
     (b.id === view.winner) - (a.id === view.winner) || (view.settings.mode === 'gun' ? (b.level || 0) - (a.level || 0) : 0) || b.stats.kills - a.stats.kills || a.stats.deaths - b.stats.deaths || b.stats.dmg - a.stats.dmg);
   $('#results').innerHTML = `<tr><th>#</th><th>Player</th><th>K</th><th>D</th><th>Dmg</th><th>Acc</th><th>HS</th></tr>` +
-    ranked.map((p, i) => `<tr class="${p.id === me.id ? 'me' : ''}"><td>${i + 1}</td><td><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${esc(p.name)}</td>
+    ranked.map((p, i) => `<tr class="${p.id === me.id ? 'me' : ''}"><td>${i + 1}</td><td><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${esc(p.name)}${winsBadge(p)}</td>
       <td>${p.stats.kills}</td><td>${p.stats.deaths}</td><td>${p.stats.dmg}</td><td>${acc(p)}%</td><td>${p.stats.heads}</td></tr>`).join('');
 
   const best = (score, min = 1) => {

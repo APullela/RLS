@@ -437,3 +437,29 @@ const north = { heading: 0, person: true, hue: null };
 }
 
 console.log('all referee tests passed');
+
+// Session wins: the round's winner (or the winning team) earns a win that lasts across rounds
+{
+  const g = setup();
+  g.ref.handle('H', { t: 'start' });
+  g.advance(20000);
+  assert.equal(g.p('H').wins, 0);
+  for (let i = 0; i < 12 && g.ref.phase === 'playing'; i++) { g.advance(WEAPONS.rifle.fireMs + 50); g.ref.handle('H', { t: 'shot', ...north }); }
+  assert.equal(g.ref.phase, 'over');
+  assert.equal(g.ref.winner, 'H');
+  assert.equal(g.p('H').wins, 1, 'the winner gets a win');
+  assert.equal(g.p('A').wins, 0);
+  assert.equal(g.last('A', 'state').players.find((p) => p.id === 'H').wins, 1, 'wins are public');
+  g.ref.handle('H', { t: 'again' });
+  assert.equal(g.p('H').wins, 1, 'wins carry into the next round');
+
+  const t = setup({ players: ['H', 'A', 'B', 'C'] });
+  t.ref.handle('H', { t: 'settings', teams: 2 });
+  t.ref.handle('H', { t: 'start' });
+  t.advance(20000);
+  assert.equal(t.ref.phase, 'playing');
+  for (const p of t.ref.players.values()) if (p.team !== t.p('H').team) { p.alive = false; p.hp = 0; }
+  t.ref.checkEnd(t.now);
+  assert.equal(t.ref.phase, 'over');
+  for (const p of t.ref.players.values()) assert.equal(p.wins, p.team === t.p('H').team ? 1 : 0, `team win for ${p.id}`);
+}

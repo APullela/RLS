@@ -24,6 +24,7 @@ export const ICONS = {
   sound: I('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9a4 4 0 0 1 0 6M19.5 6.5a7.5 7.5 0 0 1 0 11"/>'),
   check: I('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   medal: I('<circle cx="12" cy="15" r="6"/><path d="M8.5 3h7L14 9.5h-4z"/>'),
+  trophy: I('<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 5.5H5.5a3 3 0 0 0 3 4.5M16 5.5h2.5a3 3 0 0 1-3 4.5M12 13v4M8.5 20.5h7M10 17h4"/>'),
   hand: I('<path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-4.5a1.5 1.5 0 0 1 3 0V11m0-3a1.5 1.5 0 0 1 3 0v6a7 7 0 0 1-7 7h-.5A6.5 6.5 0 0 1 5 16.5V12a1.5 1.5 0 0 1 3 0"/>'),
 };
 

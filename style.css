@@ -335,6 +335,9 @@ body.practice .tk-main { align-items: center; }
 .pmeta { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .pmeta .gun { width: 42px; height: 14px; color: #c9cfd6; }
 .plist em { font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line2); border-radius: 4px; padding: 1px 5px; margin-left: 6px; vertical-align: 2px; }
+.plist em.wins, .results em.wins { display: inline-flex; align-items: center; gap: 3px; color: #ffd60a; border-color: rgba(255, 214, 10, 0.45); background: rgba(255, 214, 10, 0.1); font-family: var(--display); font-size: 11px; letter-spacing: 0.04em; }
+em.wins svg { width: 11px; height: 11px; }
+.results em.wins { font-style: normal; font-weight: 700; border: 1px solid rgba(255, 214, 10, 0.45); border-radius: 4px; padding: 0 4px; margin-left: 6px; vertical-align: 1px; }
 .pstate { font: 700 11px var(--display); letter-spacing: 0.12em; text-transform: uppercase; color: var(--warn); padding: 4px 8px; border-radius: 4px; background: rgba(255, 214, 10, 0.1); }
 .pstate.ok { color: var(--ok); background: rgba(48, 209, 88, 0.12); }
 .dot { --c: #888; width: 14px; height: 14px; border-radius: 50%; background: var(--c); flex: none; box-shadow: 0 0 0 2px rgba(0,0,0,0.4); }
