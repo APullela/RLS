@@ -3,7 +3,7 @@
 
 import {
   COLORS, MAX_PLAYERS, WEAPONS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, HEAL_HP,
-  SIDEARM, SWAP_MS, RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER, DRONE, PRACTICE_MS, HILL,
+  SIDEARM, SWAP_MS, RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER, DRONE, DRONE_KINDS, PRACTICE_MS, HILL,
   droneBearing, angDiff, resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor, destination, grenadeDamage,
 } from './rules.js';
 
@@ -125,7 +125,7 @@ export class Referee {
       winner: this.winner,
       winnerTeam: this.winnerTeam,
       practice: this.practice,
-      drones: this.practice ? this.drones.map(({ id, b0, t0, vb, el, hp, until }) => ({ id, b0, t0, vb, el, hp, max: DRONE.hp, until })) : undefined,
+      drones: this.practice ? this.drones.map(({ id, b0, t0, vb, el, hp, max, until, kind, size }) => ({ id, b0, t0, vb, el, hp, max: max ?? DRONE.hp, until, kind, size })) : undefined,
       serverNow: this.now(),
       // No positions: nobody's phone learns where the others are.
       players: this.list().map((p) => ({
@@ -374,15 +374,17 @@ export class Referee {
         shooter.stats.hits++;
         shooter.stats.dmg += dmg;
         const killed = drone.hp <= 0;
+        const K = DRONE_KINDS[drone.kind] || DRONE_KINDS.drone;
         if (killed) {
           this.drones = this.drones.filter((d) => d !== drone);
-          shooter.stats.kills++;
+          shooter.stats.kills += K.pts;
+          if (K.bonusMs) this.endsAt += K.bonusMs;
           shooter.streak = (shooter.streak || 0) + 1;
           const s = STREAKS[Math.min(shooter.streak, 5)];
           if (shooter.streak >= 2 && s && shooter.streak !== 3) this.announce(shooter.id, s, 'streak');
         }
         this.dirty = true;
-        return reply({ hit: true, target: 'Drone', drone: drone.id, dmg, head: false, killed, dist: DRONE.dist, ammo: shooter.ammo });
+        return reply({ hit: true, target: K.name, drone: drone.id, kind: drone.kind || 'drone', pts: K.pts, bonus: killed ? K.bonusMs : 0, dmg, head: false, killed, dist: DRONE.dist, ammo: shooter.ammo });
       }
       const head = msg.head === true;
       shooter.stats.hits++;
@@ -456,11 +458,10 @@ export class Referee {
   /** Practice: the drone nearest the aim, if one is close enough to it in bearing and height. */
   droneAt(msg, w, now) {
     if (!Number.isFinite(msg.heading)) return null;
-    const tol = DRONE.size + Math.max(0, w.spread) * 0.5;
     const hasPitch = Number.isFinite(msg.pitch);
     return this.drones
-      .map((d) => ({ d, off: Math.abs(angDiff(msg.heading, droneBearing(d, now))), up: hasPitch ? Math.abs(msg.pitch - d.el) : 0 }))
-      .filter((x) => x.off <= tol && x.up <= tol + 3)
+      .map((d) => ({ d, tol: (d.size ?? DRONE.size) + Math.max(0, w.spread) * 0.5, off: Math.abs(angDiff(msg.heading, droneBearing(d, now))), up: hasPitch ? Math.abs(msg.pitch - d.el) : 0 }))
+      .filter((x) => x.off <= x.tol && x.up <= x.tol + 3)
       .sort((a, b) => a.off + a.up - (b.off + b.up))[0]?.d || null;
   }
 
@@ -474,9 +475,13 @@ export class Referee {
     // Near where the player last aimed, so the first few are easy to find.
     const around = Number.isFinite(this.lastAim) ? this.lastAim : Math.random() * 360;
     const b0 = (around + (Math.random() - 0.5) * 220 + 360) % 360;
-    const speed = DRONE.drift[0] + Math.random() * (DRONE.drift[1] - DRONE.drift[0]);
+    // The first two are plain drones; after that, some scouts and heavies.
+    const roll = Math.random();
+    const kind = this.droneSeq < 2 ? 'drone' : roll < 0.22 ? 'scout' : roll < 0.36 ? 'heavy' : 'drone';
+    const K = DRONE_KINDS[kind];
+    const speed = K.drift[0] + Math.random() * (K.drift[1] - K.drift[0]);
     const el = Math.round(DRONE.elev[0] + Math.random() * (DRONE.elev[1] - DRONE.elev[0]));
-    this.drones.push({ id: ++this.droneSeq, b0, t0: now, vb: Math.random() < 0.5 ? -speed : speed, el, hp: DRONE.hp, until: now + DRONE.lifeMs });
+    this.drones.push({ id: ++this.droneSeq, kind, size: K.size, b0, t0: now, vb: Math.random() < 0.5 ? -speed : speed, el, hp: K.hp, max: K.hp, until: now + K.lifeMs });
     this.dirty = true;
   }
 

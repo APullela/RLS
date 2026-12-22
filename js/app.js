@@ -472,7 +472,7 @@ function renderLobby() {
   if (view.practice) {
     $('#startBtn').disabled = !m?.ready;
     const best = Number(localStorage.getItem('camtag-best')) || 0;
-    setMsg($('#lobbyMsg'), m?.ready ? `Drone hunt: 90 seconds to shoot down as many drones as you can${best ? ` (your best: ${best})` : ''}. Tap Start.` : 'Finishing setup…');
+    setMsg($('#lobbyMsg'), m?.ready ? `Drone hunt: 90 seconds to shoot down as many drones as you can${best ? ` (your best: ${best})` : ''}. Quick blue scouts add 5 s; big red heavies count 3. Tap Start.` : 'Finishing setup…');
   } else if (net.isHost) {
     const notReady = players.filter((p) => !p.ready).length;
     const othersNotReady = players.filter((p) => !p.ready && p.id !== me.id).length;
@@ -1143,9 +1143,9 @@ function drawRadar(now, h, zoneInfo, hillInfo) {
   }
   for (const d of view.phase === 'playing' ? view.drones || [] : []) {
     const [x, y] = xy(droneBearing(d, hostNow()), DRONE.dist);
-    const s = 4.5 * dpr;
+    const s = (d.kind === 'heavy' ? 6 : d.kind === 'scout' ? 3.5 : 4.5) * dpr;
     g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s, y); g.lineTo(x, y + s); g.lineTo(x - s, y); g.closePath();
-    g.fillStyle = '#ff9f0a'; g.fill(); g.lineWidth = dpr; g.strokeStyle = '#000'; g.stroke();
+    g.fillStyle = DRONE_HEX[d.kind] || DRONE_HEX.drone; g.fill(); g.lineWidth = dpr; g.strokeStyle = '#000'; g.stroke();
   }
   if (scanData && scanData.until > hostNow()) {
     const pulse = 0.6 + 0.4 * Math.sin(now / 160);
@@ -1201,6 +1201,7 @@ function drawRadar(now, h, zoneInfo, hillInfo) {
  * above the horizon; project them with an estimate of the camera's field of view.
  */
 const CAMERA_FOV = 69; // degrees along the picture's long side, typical for a phone's main camera
+const DRONE_HEX = { drone: '#ff9f0a', scout: '#64d2ff', heavy: '#ff453a' };
 const DRONE_SVG = `<svg viewBox="0 0 64 30" aria-hidden="true">
   <g class="rot"><ellipse cx="8" cy="6" rx="8" ry="1.7"/><ellipse cx="56" cy="6" rx="8" ry="1.7"/></g>
   <path d="M8 7v4h14M56 7v4H42" fill="none" stroke="#14171b" stroke-width="3" stroke-linecap="round"/>
@@ -1225,12 +1226,13 @@ function drawDrones(h) {
   const W = innerWidth, H = innerHeight;
   const F = focalPx();
   const pitch = sensors.pitch ?? 0;
-  const size = 2 * F * Math.tan((DRONE.size - 1) * (Math.PI / 180));
   for (const d of list) {
+    const dsz = d.size ?? DRONE.size;
+    const size = 2 * F * Math.tan((dsz - 1) * (Math.PI / 180));
     let el = box.querySelector(`[data-id="${d.id}"]`);
     if (!el) {
       el = document.createElement('div');
-      el.className = 'drone';
+      el.className = `drone ${d.kind || 'drone'}`;
       el.dataset.id = d.id;
       el.innerHTML = `${DRONE_SVG}<i class="dhp"><b></b></i>`;
       box.appendChild(el);
@@ -1238,7 +1240,7 @@ function drawDrones(h) {
     if (el.classList.contains('boom')) continue;
     const rel = ((droneBearing(d, hostNow()) - h + 540) % 360) - 180; // signed: right of the aim is positive
     const up = d.el - pitch;
-    if (Math.abs(rel) <= DRONE.size && Math.abs(up) <= DRONE.size + 3) onTarget = true; // same test the referee uses
+    if (Math.abs(rel) <= dsz && Math.abs(up) <= dsz + 3) onTarget = true; // same test the referee uses
     const visible = Math.abs(rel) < 80 && Math.abs(up) < 80;
     const x = W / 2 + F * Math.tan(rel * (Math.PI / 180));
     const y = H / 2 - F * Math.tan(up * (Math.PI / 180));
@@ -1307,7 +1309,7 @@ function hudFrame() {
     for (const t of scanData.targets) place(t.bearing, '', `${t.dist}m`, COLORS[t.color]?.hex);
   }
   if (view.drones?.length && view.phase === 'playing') {
-    for (const d of view.drones) place(droneBearing(d, hostNow()), 'dmark', 'drone');
+    for (const d of view.drones) place(droneBearing(d, hostNow()), 'dmark', d.kind && d.kind !== 'drone' ? d.kind : 'drone', DRONE_HEX[d.kind]);
   }
   for (const t of liveMates(now)) {
     const p = view.players.find((q) => q.id === t.id);
@@ -1721,8 +1723,10 @@ function onServerMsg(msg) {
         hitmarker(kind);
         if (msg.dmg) popDamage(msg.dmg, kind);
         if (msg.drone) {
-          shotMessage(msg.killed ? 'Drone down!' : `Drone −${msg.dmg}`, kind);
+          const name = msg.target || 'Drone';
+          shotMessage(msg.killed ? `${name} down!${msg.bonus ? ` +${msg.bonus / 1000} s` : msg.pts > 1 ? ` +${msg.pts}` : ''}` : `${name} −${msg.dmg}`, kind);
           if (msg.killed) droneBoom(msg.drone);
+          if (msg.killed && msg.bonus) { sfx.loot(); banner(`+${msg.bonus / 1000} s`, 'streak', 'Scouts buy you time', 1100); }
         } else shotMessage(msg.killed ? `Eliminated ${msg.target}!` : `${msg.head ? 'HEADSHOT · ' : ''}${msg.target} −${msg.dmg} · ${msg.dist} m`, kind);
         if (msg.killed && !msg.drone && !view?.practice) shareKillCam(msg.target, msg.dist);
         if (msg.killed) { sfx.kill(); vibrate([30, 30, 60]); } else if (msg.head) sfx.head(); else sfx.hit();

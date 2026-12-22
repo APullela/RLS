@@ -51,6 +51,12 @@ export const MODES = {
  */
 export const PRACTICE_MS = 90000; // one drone hunt round
 export const DRONE = { max: 3, firstMs: 1500, everyMs: 3500, hp: 40, lifeMs: 30000, size: 5, drift: [2, 7], elev: [4, 16], dist: 25 };
+/** Practice drone kinds: scouts are small and quick and add time; heavies are big, slow and tough, and count 3. */
+export const DRONE_KINDS = {
+  drone: { name: 'Drone', hp: 40, size: 5, drift: [2, 7], lifeMs: 30000, pts: 1, bonusMs: 0 },
+  scout: { name: 'Scout', hp: 20, size: 3.5, drift: [9, 14], lifeMs: 14000, pts: 1, bonusMs: 5000 },
+  heavy: { name: 'Heavy', hp: 110, size: 7, drift: [1, 2.5], lifeMs: 40000, pts: 3, bonusMs: 0 },
+};
 export function droneBearing(d, now) {
   return (((d.b0 + (d.vb * (now - d.t0)) / 1000) % 360) + 360) % 360;
 }

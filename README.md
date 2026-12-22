@@ -15,7 +15,7 @@ Real-world laser tag in a mobile web page. Your phone's camera is the scope, the
 
 Play outdoors with players at least 10 m apart. Up to 6 players per game (one per colour).
 
-Tap **Practice solo** on the home screen to play on your own: a 90-second drone hunt. Drones appear at real compass directions and heights around you (find them on the radar and compass); shoot down as many as you can to beat your best. Anyone the camera sees also counts as a target.
+Tap **Practice solo** on the home screen to play on your own: a 90-second drone hunt. Drones appear at real compass directions and heights around you (find them on the radar and compass); shoot down as many as you can to beat your best. Small blue scouts are quick and add 5 s to the clock; big red heavies take a beating and count 3. Anyone the camera sees also counts as a target.
 
 ## Modes
 

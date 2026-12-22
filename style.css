@@ -888,6 +888,10 @@ body.practice .not-practice { display: none !important; }
 .drone svg { width: 100%; height: auto; display: block; animation: hover 1.6s ease-in-out infinite; }
 .drone .rot ellipse { fill: rgba(220, 228, 236, 0.55); animation: rotor 0.12s linear infinite; transform-box: fill-box; transform-origin: center; }
 .drone .eye { animation: blink 0.9s infinite; }
+.drone.scout rect { fill: #1f5f7a; stroke: #64d2ff; }
+.drone.scout .dhp b { background: linear-gradient(90deg, #64d2ff, #0a84ff); }
+.drone.heavy rect { fill: #4a1d1a; stroke: #ff453a; stroke-width: 2.5; }
+.drone.heavy .dhp { height: 6px; }
 .dhp { display: block; width: 60%; height: 4px; margin: 3px auto 0; border-radius: 2px; background: rgba(0, 0, 0, 0.55); overflow: hidden; }
 .dhp b { display: block; height: 100%; background: linear-gradient(90deg, var(--accent2), var(--accent)); transition: width 0.15s; }
 .drone.boom svg { animation: droneboom 0.6s ease-out forwards; }

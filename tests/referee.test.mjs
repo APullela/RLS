@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Referee } from '../js/referee.js';
-import { WEAPONS, COLORS, GRENADE, DROP, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS, PROTECT_MS, GUN_ORDER, DRONE, droneBearing, SWAP_MS } from '../js/rules.js';
+import { WEAPONS, COLORS, GRENADE, DROP, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS, PROTECT_MS, GUN_ORDER, DRONE, DRONE_KINDS, droneBearing, SWAP_MS } from '../js/rules.js';
 const COLORS_HUE = (i) => COLORS[i].hue;
 
 // ~1e-4 deg lat = 11.1 m
@@ -839,5 +839,37 @@ const north = { heading: 0, person: true, hue: null };
   g.advance(10 * 60000);
   assert.equal(g.ref.phase, 'over');
   assert.equal(g.ref.winnerTeam, 0, 'most hill time when the clock runs out');
+}
+
+// Practice drone kinds: a scout adds 5 s to the clock, a heavy counts 3, and each is hit at its own size
+{
+  let t = 7_000_000;
+  const out = [];
+  const ref = new Referee({ hostId: 'me', practice: true, now: () => t, send: (id, m) => out.push(m), broadcast: (m) => out.push(m) });
+  ref.handle('me', { t: 'join', name: 'Solo', weapon: 'rifle' });
+  ref.handle('me', { t: 'ready', ok: true });
+  ref.handle('me', { t: 'start' });
+  t += 21000; ref.tick();
+  const shoot = (heading, pitch) => { t += 300; ref.handle('me', { t: 'shot', heading, pitch, person: false }); return out.filter((m) => m.t === 'shot').at(-1); };
+  const fly = (kind) => { const K = DRONE_KINDS[kind]; const d = { id: 900 + ref.drones.length, kind, size: K.size, b0: 100, t0: t, vb: 0, el: 10, hp: K.hp, max: K.hp, until: t + 60000 }; ref.drones = [d]; return d; };
+  const down = (d) => { let r; for (let i = 0; i < 20 && ref.drones.includes(d); i++) r = shoot(100, 10); return r; };
+  const ends = ref.endsAt;
+  fly('scout');
+  assert.equal(shoot(100 + 4.5, 10).hit, false, 'a scout is small: 4.5° off misses it');
+  const rs = down(ref.drones[0]);
+  assert.equal(rs.killed, true);
+  assert.equal(rs.target, 'Scout');
+  assert.equal(rs.bonus, 5000);
+  assert.equal(ref.endsAt, ends + 5000, 'five more seconds');
+  assert.equal(ref.players.get('me').stats.kills, 1);
+  const h = fly('heavy');
+  assert.equal(shoot(100 + 6.5, 10).hit, true, 'a heavy is big: 6.5° off still hits');
+  const rh = down(h);
+  assert.equal(rh.killed, true);
+  assert.equal(rh.pts, 3);
+  assert.equal(ref.players.get('me').stats.kills, 4, 'a heavy counts 3');
+  assert.equal(ref.publicState().drones.length, 0);
+  fly('heavy');
+  assert.equal(ref.publicState().drones[0].max, DRONE_KINDS.heavy.hp, 'clients get each drone its own health bar');
 }
 console.log('all referee tests passed');
