@@ -1612,11 +1612,20 @@ function renderResults() {
   const avatar = (p) => `<span class="av" style="--c:${COLORS[p.color].hex}">${esc(initials(p.name))}</span>`;
   const hillMode = view.settings.mode === 'hill';
   const stat = (p) => (hillMode ? `${p.stats.hill || 0} s on the hill · ` : '') + `${p.stats.kills} kill${p.stats.kills === 1 ? '' : 's'}` + (hillMode ? '' : ` · ${p.stats.dmg} damage`);
+  // Team games: the final score, in whatever the mode counts
+  const teamScore = (() => {
+    if (!teams || view.winnerTeam == null) return '';
+    const wt = view.winnerTeam, lt = 1 - wt;
+    const sum = (t, f) => players.filter((p) => p.team === t).reduce((a, p) => a + f(p), 0);
+    if (hillMode && view.hill) return `${view.hill.score[wt]} s to ${view.hill.score[lt]} s on the hill`;
+    if (view.settings.mode === 'dm') return `${sum(wt, (p) => p.stats.kills)} kills to ${sum(lt, (p) => p.stats.kills)}`;
+    return '';
+  })();
   if (teams && view.winnerTeam != null) {
     const t = TEAMS[view.winnerTeam];
     const squad = players.filter((p) => p.team === view.winnerTeam);
     champ.innerHTML = `<i class="medal">${icon('medal')}</i><div class="squad">${squad.map(avatar).join('')}</div>
-      <b style="color:${t.hex}">Team ${t.name}</b><small>${squad.map((p) => esc(p.name)).join(' · ')}</small>`;
+      <b style="color:${t.hex}">Team ${t.name}</b><small>${teamScore ? `${esc(teamScore)} · ` : ''}${squad.map((p) => esc(p.name)).join(' · ')}</small>`;
   } else if (!teams && w) {
     champ.innerHTML = `<i class="medal">${icon('medal')}</i>${avatar(w)}<b>${esc(w.name)}</b><small>${stat(w)}</small>`;
   } else champ.innerHTML = '';
@@ -1636,7 +1645,7 @@ function renderResults() {
   prepareCard({
     kicker: `Camera Tag · ${MODES[view.settings.mode].name}${teams ? ' · teams' : ''}`,
     title: teams ? (wt == null ? 'Draw' : `Team ${TEAMS[wt].name} wins`) : w ? `${w.name} wins` : 'Draw',
-    sub: teams ? squad.map((p) => p.name).join(' · ') : w ? stat(w) : '',
+    sub: teams ? [teamScore, ...squad.map((p) => p.name)].filter(Boolean).join(' · ') : w ? stat(w) : '',
     gold: teams ? wt != null : !!w,
     photo: $('#finalCam').hidden ? null : $('#finalCam img').getAttribute('src'),
     caption: $('#finalCam figcaption').textContent,
