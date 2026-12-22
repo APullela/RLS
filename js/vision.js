@@ -1,0 +1,100 @@
+// Person detection under the crosshair (COCO-SSD, runs on the phone) and shirt-colour reading.
+
+let model = null;
+let loading = null;
+const canvas = document.createElement('canvas');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+let queue = Promise.resolve();
+
+/** Starts (or joins) the one model download; safe to call early and often. */
+export function loadModel() {
+  loading ??= window.cocoSsd.load({ base: 'lite_mobilenet_v2' })
+    .then((m) => (model = m))
+    .catch((e) => { loading = null; throw e; });
+  return loading;
+}
+
+/** Copies the part of the video that is visible on screen (object-fit: cover) into the canvas. */
+function grabVisible(video) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return false;
+  const sw = window.innerWidth, sh = window.innerHeight;
+  const scale = Math.max(sw / vw, sh / vh);
+  const cw = sw / scale, ch = sh / scale;
+  const W = 320, H = Math.round(W * ch / cw);
+  canvas.width = W; canvas.height = H;
+  ctx.drawImage(video, (vw - cw) / 2, (vh - ch) / 2, cw, ch, 0, 0, W, H);
+  return true;
+}
+
+/**
+ * Looks at the current frame. Returns { person, hue } where person says whether
+ * someone is under the screen centre and hue is their dominant shirt hue (or null).
+ * Calls are queued so the model never runs twice at once.
+ */
+export function analyzeFrame(video) {
+  const run = queue.then(async () => {
+    if (!model || !grabVisible(video)) return { person: false, hue: null };
+    const W = canvas.width, H = canvas.height;
+    const preds = await model.detect(canvas, 10, 0.45);
+    const tol = W * 0.06, mx = W / 2, my = H / 2;
+    let best = null;
+    for (const p of preds) {
+      if (p.class !== 'person') continue;
+      const [x, y, w, h] = p.bbox;
+      if (mx >= x - tol && mx <= x + w + tol && my >= y - tol && my <= y + h + tol) {
+        if (!best || w * h > best.bbox[2] * best.bbox[3]) best = p; // nearest = biggest
+      }
+    }
+    if (!best) return { person: false, hue: null };
+    return { person: true, hue: torsoHue(best.bbox, W, H) };
+  });
+  queue = run.catch(() => {});
+  return run;
+}
+
+/** Dominant hue of the chest area of a person box, or null if it isn't clearly coloured. */
+function torsoHue([x, y, w, h], W, H) {
+  // Full body (tall box): chest is ~22-52% down. Upper body only (squat box): ~50-85%.
+  const tall = Math.min(1, Math.max(0, (h / w - 1.2) / 1.3));
+  const top = 0.5 - 0.28 * tall, bottom = 0.85 - 0.33 * tall;
+  const rx = Math.max(0, Math.round(x + w * 0.3));
+  const ry = Math.max(0, Math.round(y + h * top));
+  const rw = Math.max(1, Math.min(W - rx, Math.round(w * 0.4)));
+  const rh = Math.max(1, Math.min(H - ry, Math.round(h * (bottom - top))));
+  if (rw < 2 || rh < 2) return null;
+  const d = ctx.getImageData(rx, ry, rw, rh).data;
+
+  const bins = new Float32Array(36);
+  let total = 0, colourful = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), c = max - min;
+    total++;
+    const s = max ? c / max : 0;
+    if (s < 0.35 || max < 0.22) continue;
+    let hue;
+    if (max === r) hue = ((g - b) / c) % 6;
+    else if (max === g) hue = (b - r) / c + 2;
+    else hue = (r - g) / c + 4;
+    hue = (hue * 60 + 360) % 360;
+    bins[Math.floor(hue / 10) % 36] += s;
+    colourful++;
+  }
+  if (!total || colourful / total < 0.2) return null;
+
+  let sum = 0, best = 0, bi = 0;
+  for (let i = 0; i < 36; i++) {
+    sum += bins[i];
+    const win = bins[(i + 35) % 36] + bins[i] + bins[(i + 1) % 36];
+    if (win > best) { best = win; bi = i; }
+  }
+  if (best / sum < 0.45) return null; // mixed or patterned: no single colour
+
+  let vx = 0, vy = 0;
+  for (const k of [bi - 1, bi, bi + 1]) {
+    const idx = (k + 36) % 36, a = (idx * 10 + 5) * Math.PI / 180;
+    vx += Math.cos(a) * bins[idx]; vy += Math.sin(a) * bins[idx];
+  }
+  return (Math.atan2(vy, vx) * 180 / Math.PI + 360) % 360;
+}

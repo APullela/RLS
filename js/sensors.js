@@ -1,0 +1,78 @@
+// Compass heading of the back camera, and GPS position.
+
+export const sensors = { heading: null, headingAt: 0, pos: null };
+
+const RAD = Math.PI / 180;
+let sx = 0, sy = 0, hasHeading = false;
+
+function setHeading(h) {
+  // Smooth on the unit circle so 359 -> 1 doesn't swing through 180.
+  const r = h * RAD;
+  if (!hasHeading) { sx = Math.sin(r); sy = Math.cos(r); hasHeading = true; }
+  else { sx = sx * 0.7 + Math.sin(r) * 0.3; sy = sy * 0.7 + Math.cos(r) * 0.3; }
+  sensors.heading = (Math.atan2(sx, sy) / RAD + 360) % 360;
+  sensors.headingAt = Date.now();
+}
+
+/**
+ * Direction the back camera points, from W3C absolute orientation angles.
+ * The camera looks along the device's -Z axis; rotate it into the earth frame
+ * (x east, y north) and take its horizontal bearing.
+ */
+export function cameraHeading(alpha, beta, gamma) {
+  const a = alpha * RAD, b = beta * RAD, g = gamma * RAD;
+  const east = -Math.cos(a) * Math.sin(g) - Math.sin(a) * Math.sin(b) * Math.cos(g);
+  const north = -Math.sin(a) * Math.sin(g) + Math.cos(a) * Math.sin(b) * Math.cos(g);
+  return (Math.atan2(east, north) / RAD + 360) % 360;
+}
+
+/** iOS asks for motion permission; it must be the first thing a tap handler awaits. */
+export async function requestOrientationPermission() {
+  const DOE = window.DeviceOrientationEvent;
+  if (DOE && typeof DOE.requestPermission === 'function') {
+    const r = await DOE.requestPermission();
+    if (r !== 'granted') throw new Error('Compass permission was denied. Allow Motion & Orientation access, then reload.');
+  }
+}
+
+export function startCompass() {
+  const absolute = 'ondeviceorientationabsolute' in window;
+  window.addEventListener(absolute ? 'deviceorientationabsolute' : 'deviceorientation', (e) => {
+    // iOS gives a true-north heading that already accounts for the camera direction.
+    if (typeof e.webkitCompassHeading === 'number' && !Number.isNaN(e.webkitCompassHeading)) {
+      setHeading(e.webkitCompassHeading);
+      return;
+    }
+    if (e.alpha == null || e.beta == null) return;
+    if (!absolute && !e.absolute) return; // relative angles are useless for aiming
+    setHeading(cameraHeading(e.alpha, e.beta, e.gamma || 0));
+  });
+}
+
+/** Starts GPS. Resolves on the first fix (or a slow start), rejects if permission is denied. */
+export function startGPS(onPos) {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) { reject(new Error('This browser has no GPS access.')); return; }
+    let settled = false;
+    const settle = (fn, v) => { if (!settled) { settled = true; fn(v); } };
+    const ok = (p) => {
+      sensors.pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };
+      onPos?.(sensors.pos);
+      settle(resolve);
+    };
+    const fail = (err) => {
+      if (err.code === 1) settle(reject, new Error('Location permission was denied. Allow it in your browser settings, then reload.'));
+      else settle(resolve); // timeout or no signal yet: keep watching
+    };
+    const opts = { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 };
+    navigator.geolocation.watchPosition(ok, fail, opts);
+    // watchPosition only reports movement; a player standing still must still count as located.
+    setInterval(() => navigator.geolocation.getCurrentPosition(ok, () => {}, { ...opts, maximumAge: 2000, timeout: 8000 }), 4000);
+  });
+}
+
+export function compassLabel(h) {
+  if (h == null) return 'No compass';
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  return `${dirs[Math.round(h / 45) % 8]} ${Math.round(h)}°`;
+}

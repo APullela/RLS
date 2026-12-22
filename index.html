@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0b0d10">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Camera Tag</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body data-screen="home">
+  <video id="cam" playsinline muted autoplay></video>
+
+  <!-- Home -->
+  <section id="home" class="screen active">
+    <div class="panel">
+      <div class="logo" aria-hidden="true"><span></span></div>
+      <h1>Camera Tag</h1>
+      <p class="sub">Real-world laser tag. Your phone is the blaster. Last one standing wins.</p>
+
+      <label class="field">Your name
+        <input id="name" maxlength="16" autocomplete="off" enterkeyhint="done" placeholder="e.g. Sam">
+      </label>
+
+      <button id="hostBtn" class="primary">Host a game</button>
+
+      <div class="divider"><span>or join one</span></div>
+      <div class="join-row">
+        <input id="codeIn" placeholder="CODE" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+        <button id="joinBtn">Join</button>
+      </div>
+      <p id="homeMsg" class="msg" role="status"></p>
+
+      <details class="how">
+        <summary>How it works</summary>
+        <ol>
+          <li>Everyone wears a shirt or bib in their game colour.</li>
+          <li>Play outdoors, spread out at least 5–10 m apart.</li>
+          <li>Put the crosshair on a player and press FIRE.</li>
+          <li>A hit counts only when the camera sees a person, the GPS and compass show a player in that direction, and the shirt colour matches them.</li>
+          <li>Each hit takes 10 HP. At 0 you're out. Last player standing wins.</li>
+        </ol>
+      </details>
+    </div>
+  </section>
+
+  <!-- Lobby -->
+  <section id="lobby" class="screen">
+    <div class="panel">
+      <div class="code-box">
+        <span>Join code</span>
+        <strong id="codeOut">-----</strong>
+        <button id="shareBtn" class="ghost small">Share invite link</button>
+      </div>
+
+      <div class="step">
+        <button id="sensorBtn" class="primary">Enable camera, location &amp; compass</button>
+        <p id="sensorStatus" class="msg" role="status">All three are needed to aim. Nothing leaves your phone except your position, which only the host's phone sees.</p>
+      </div>
+
+      <h2>Your colour: <span id="myColorName"></span></h2>
+      <p class="hint">Wear something this colour on your chest. Plain and bright works best.</p>
+      <div id="colorPick"></div>
+
+      <h2>Players</h2>
+      <ul id="playerList" class="plist"></ul>
+
+      <div class="host-only">
+        <label class="field inline">Starting HP
+          <select id="hpSel"><option>50</option><option selected>100</option><option>200</option></select>
+        </label>
+        <button id="startBtn" class="primary" disabled>Start game</button>
+      </div>
+      <p id="lobbyMsg" class="msg" role="status"></p>
+      <button id="leaveBtn" class="ghost">Leave</button>
+    </div>
+  </section>
+
+  <!-- Game -->
+  <section id="game" class="screen">
+    <div class="hud-top">
+      <div class="me">
+        <span id="meChip" class="chip"></span>
+        <div class="hpbar"><div id="hpFill"></div></div>
+        <span id="hpText"></span>
+      </div>
+      <div id="aliveText"></div>
+    </div>
+    <ul id="feed"></ul>
+
+    <div id="crosshair"><i></i><i></i><i></i><i></i></div>
+    <div id="shotMsg"></div>
+
+    <div class="hud-bottom">
+      <ul id="scoreList"></ul>
+      <div class="readouts"><span id="headingText">No compass</span><span id="gpsText">GPS: searching</span></div>
+      <button id="fireBtn" aria-label="Fire">FIRE</button>
+    </div>
+
+    <div id="hurtFlash"></div>
+
+    <div id="outOverlay" class="overlay hidden">
+      <h2>Eliminated</h2>
+      <p id="outBy"></p>
+      <p class="hint">You're spectating until the round ends.</p>
+    </div>
+
+    <div id="overOverlay" class="overlay hidden">
+      <h2 id="winnerText">Game over</h2>
+      <ul id="finalList" class="plist"></ul>
+      <button id="againBtn" class="primary">Back to lobby</button>
+      <p id="waitHost" class="hint">Waiting for the host…</p>
+      <button id="exitBtn" class="ghost">Leave game</button>
+    </div>
+  </section>
+</body>
+</html>
