@@ -2,7 +2,7 @@ import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, SIDEARM, SWAP_MS, MODES, M
 import { Referee, SETTINGS, TIMEOUT_MS, TEAMS } from './referee.js';
 import { sensors, compassLabel } from './sensors.js';
 import { analyzeFrame } from './vision.js';
-import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint } from './permissions.js';
+import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint, noteReload } from './permissions.js';
 import { Net, LocalNet, cleanCode } from './net.js';
 import { sfx, unlockAudio, audio, setSound, voice, setVoice, say } from './sound.js';
 import { paintIcons, weaponSvg, icon, topoDataUrl } from './art.js';
@@ -274,14 +274,35 @@ async function join() {
 /* ================= permissions ================= */
 
 $('#permRetry').addEventListener('click', () => { unlockAudio(); startPermissions(video, true); });
-// Some browsers hold on to a "no" until the page reloads. Come back to the same place:
-// a player gets the code filled in; a host's game closes, so check before closing it on anyone.
+// Some browsers hold on to a "no" until the page reloads. Reload, come straight back to the same
+// place and ask again there: a player rejoins the same code; a host's game closes and a new one
+// opens, so check before closing it on anyone.
 $('#permReload').addEventListener('click', () => {
+  noteReload();
   if (!net) { location.reload(); return; }
-  const others = net.isHost && !document.body.classList.contains('practice') ? Math.max(0, (view?.players.length || 1) - 1) : 0;
+  const practice = document.body.classList.contains('practice');
+  const others = net.isHost && !practice ? Math.max(0, (view?.players.length || 1) - 1) : 0;
   if (others && !confirm(`Reloading closes this game for the ${others === 1 ? 'player' : `${others} players`} waiting, and makes a new code. Reload anyway?`)) return;
+  try { sessionStorage.setItem(RESUME, JSON.stringify({ how: practice ? 'practice' : net.isHost ? 'host' : 'join', code: net.code, t: Date.now() })); } catch { /* private mode */ }
   leave(!net.isHost);
 });
+// Back from that reload: carry on where the player was, which asks for access again straight away.
+// (Camera and location ask by themselves; the compass prompt waits for a tap on Ask again.)
+const RESUME = 'camtag-resume';
+const resume = (() => {
+  try { const r = JSON.parse(sessionStorage.getItem(RESUME) || 'null'); sessionStorage.removeItem(RESUME); return r && Date.now() - r.t < 60000 ? r : null; }
+  catch { return null; }
+})();
+if (resume) {
+  (async () => {
+    await sleep(50); // after the rest of this file has run
+    const t0 = Date.now(); // the game libraries load alongside this script
+    while (!(window.cocoSsd && window.Peer) && Date.now() - t0 < 20000) await sleep(150);
+    if (resume.how === 'practice') $('#practiceBtn').click();
+    else if (resume.how === 'host') $('#hostBtn').click();
+    else if (resume.how === 'join' && resume.code) { $('#codeIn').value = resume.code; join(); }
+  })();
+}
 
 perm.onChange = () => {
   renderPerms();

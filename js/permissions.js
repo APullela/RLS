@@ -30,6 +30,26 @@ const androidChrome = isAndroid && /Chrome\//.test(ua) && !/SamsungBrowser|Firef
 const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// The checks that were still blocked when the player last reloaded this tab to clear them. A block
+// that survives a reload is a setting still saying no, so the hint stops suggesting reloads.
+const RELOADED = 'camtag-reloaded';
+const reloadedFor = (() => {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(RELOADED) || 'null');
+    sessionStorage.removeItem(RELOADED);
+    return v && Date.now() - v.t < 10 * 60 * 1000 ? v.checks : [];
+  } catch { return []; }
+})();
+/** Call just before reloading to clear a block. */
+export function noteReload() {
+  try { sessionStorage.setItem(RELOADED, JSON.stringify({ t: Date.now(), checks: CHECKS.filter((k) => perm.status[k].state === 'fail') })); } catch { /* private mode */ }
+}
+
+/** The browser's own setting for this site: 'granted', 'denied' or 'prompt'; null if it won't say. */
+async function siteSetting(name) {
+  try { return (await navigator.permissions.query({ name })).state; } catch { return null; }
+}
+
 /** Apps like Instagram, Snapchat or Messenger open links in a browser that can't use the camera. */
 export function inAppBrowser() {
   if (/Instagram|FBAN|FBAV|FB_IAB|Messenger|Snapchat|Line\/|TikTok|musical_ly|Twitter|LinkedInApp|Pinterest|GSA\//.test(ua)) return true;
@@ -42,7 +62,7 @@ export function openInBrowserHint() {
 }
 
 /**
- * How to unblock `what` ('Camera' or 'Location'). `again` means Try again has already failed:
+ * How to unblock `what` ('Camera' or 'Location'). `again` means Ask again has already failed:
  * the setting is still off somewhere deeper, or the browser wants a reload before it sees the change.
  */
 function blockedHint(what, again = false) {
@@ -51,23 +71,48 @@ function blockedHint(what, again = false) {
     const deeper = what === 'Location'
       ? ' Still blocked after that? In the Settings app → Privacy & Security → Location Services, turn it on and set Safari Websites to While Using the App.'
       : '';
-    if (installed) return `Blocked. Tap Reload page, then Allow.${deeper}`;
-    // Safari keeps a page's first "no" to the camera until it reloads, so Try again can't help there.
-    if (what === 'Camera') return 'Blocked. Tap aA (or •••) beside the address → Website Settings → Camera → Allow, then tap Reload page.';
-    if (!again) return `Blocked. Tap aA (or •••) beside the address → Website Settings → ${what} → Allow, then tap Try again.`;
-    return `Still blocked. Safari only applies a changed setting after a reload: tap Reload page.${deeper}`;
+    if (installed) return `Blocked. Tap Reload and ask again, then Allow.${deeper}`;
+    // Safari keeps a page's first "no" to the camera until it reloads, so asking again in place can't help there.
+    if (what === 'Camera') return 'Blocked. Tap aA (or •••) beside the address → Website Settings → Camera → Allow, then tap Reload and ask again.';
+    if (!again) return `Blocked. Tap aA (or •••) beside the address → Website Settings → ${what} → Allow, then tap Ask again.`;
+    return `Still blocked. Safari only applies a changed setting after a reload: tap Reload and ask again.${deeper}`;
   }
   if (isIOS) {
-    if (!again) return `Blocked. Allow ${lower} for this site in your browser's settings, then tap Try again.`;
-    return `Still blocked. In the iPhone Settings app, find your browser and allow ${what}, then tap Reload page.`;
+    if (!again) return `Blocked. Allow ${lower} for this site in your browser's settings, then tap Ask again.`;
+    return `Still blocked. In the iPhone Settings app, find your browser and allow ${what}, then tap Reload and ask again.`;
   }
   if (androidChrome) {
-    if (!again) return `Blocked. Tap the icon left of the address → Permissions → turn on ${what}, then tap Try again.`;
+    if (!again) return `Blocked. Tap the icon left of the address → Permissions → turn on ${what}, then tap Ask again.`;
     const phone = what === 'Location' ? 'that Location is switched on for the phone, and ' : '';
-    return `Still blocked. Check ${phone}that Chrome may use it: phone Settings → Apps → Chrome → Permissions → ${what} → Allow. Then tap Reload page.`;
+    return `Still blocked. Check ${phone}that Chrome may use it: phone Settings → Apps → Chrome → Permissions → ${what} → Allow. Then tap Reload and ask again.`;
   }
-  if (!again) return `Blocked. Allow ${lower} for this site in your browser's settings, then tap Try again.`;
-  return `Still blocked. Check your browser's and your device's ${lower} settings, then tap Reload page.`;
+  if (!again) return `Blocked. Allow ${lower} for this site in your browser's settings, then tap Ask again.`;
+  return `Still blocked. Check your browser's and your device's ${lower} settings, then tap Reload and ask again.`;
+}
+
+/** The site is allowed, yet the phone refuses: the block is in the phone's own settings. */
+function deviceHint(what) {
+  const browser = iosSafari ? 'Safari' : 'your browser';
+  if (what === 'Location') {
+    if (isIOS) return `This site is allowed, but your iPhone is keeping ${browser} from your location. In the Settings app → Privacy & Security → Location Services: turn it on, tap ${iosSafari ? 'Safari Websites' : 'your browser'}, choose While Using the App and turn on Precise Location. Come back here and it carries on by itself.`;
+    if (isAndroid) return 'This site is allowed, but your phone is keeping Chrome from your location. Swipe down from the top and turn Location on, and check Settings → Apps → Chrome → Permissions → Location → Allow, with Use precise location on. Come back here and it carries on by itself.';
+    return 'This site is allowed, but your device is keeping the browser from your location. Turn on location for your browser in the system settings; it carries on by itself.';
+  }
+  if (isIOS) return `This site is allowed, but your iPhone is keeping ${browser} from the camera. In the Settings app → Apps → ${iosSafari ? 'Safari → Camera, choose Allow' : 'your browser, turn on Camera'}. Screen Time can block it too: Content & Privacy Restrictions → Allowed Apps → Camera. Then tap Reload and ask again.`;
+  if (isAndroid) return 'This site is allowed, but your phone is keeping Chrome from the camera: Settings → Apps → Chrome → Permissions → Camera → Allow. Then tap Reload and ask again.';
+  return 'This site is allowed, but your device is keeping the browser from the camera. Allow it in the system settings, then tap Reload and ask again.';
+}
+
+/** Still blocked on a freshly reloaded page: a setting somewhere is saying no. Name every place. */
+function afterReloadHint(what) {
+  if (what === 'Location') {
+    if (iosSafari) return 'Still blocked after reloading, so a setting is still saying no. Check both: in the Settings app → Privacy & Security → Location Services is on and Safari Websites is set to While Using the App; and in Safari, aA → Website Settings → Location → Allow. It carries on by itself when you come back.';
+    if (isIOS) return 'Still blocked after reloading. In the Settings app → Privacy & Security → Location Services: turn it on and set your browser to While Using the App; and allow location for this site in the browser. It carries on by itself when you come back.';
+    if (isAndroid) return 'Still blocked after reloading. Check all three: Location is on (swipe down from the top), Settings → Apps → Chrome → Permissions → Location → Allow, and the icon left of the address → Permissions → Location on. It carries on by itself when you come back.';
+    return 'Still blocked after reloading. Allow location for this site in the browser, and for the browser in your system settings. It carries on by itself when you come back.';
+  }
+  if (iosSafari) return 'Still blocked after reloading. Check both: aA → Website Settings → Camera → Allow, and the Settings app → Apps → Safari → Camera → Allow (Screen Time can block it too). Then tap Reload and ask again.';
+  return deviceHint('Camera');
 }
 
 let video = null;
@@ -76,7 +121,7 @@ let compassStarted = false;
 /**
  * Start everything. Call it straight from a tap handler, before any await:
  * iOS only shows the motion prompt while the tap is still being handled.
- * `retry` is true for Try again, when a block that comes straight back needs a different answer.
+ * `retry` is true for Ask again, when a block that comes straight back needs a different answer.
  */
 export function startPermissions(videoEl, retry = false) {
   video = videoEl;
@@ -92,11 +137,14 @@ async function doCompass() {
   set('compass', 'wait', 'Asking…');
   try {
     await requestOrientationPermission();
-  } catch {
+  } catch (e) {
+    // Asked without a tap (straight after a reload): iPhones only show this prompt from a tap.
+    if (e?.name === 'NotAllowedError' || /gesture/i.test(e?.message || '')) { set('compass', 'fail', 'Tap Ask again to turn on the compass.'); return; }
     if (isIOS) perm.needsReload = true;
-    set('compass', 'fail', isIOS
-      ? 'Motion & Orientation was refused. Tap Reload page, then Allow. If Safari does not ask again, close Safari fully (swipe it away), reopen this page and tap Allow.'
-      : blockedHint('Motion sensors'));
+    set('compass', 'fail', !isIOS ? blockedHint('Motion sensors')
+      : reloadedFor.includes('compass')
+        ? 'Still refused. Close Safari fully (swipe it away from the app switcher), open this page again and tap Allow when it asks.'
+        : 'Motion & Orientation was refused. Tap Reload and ask again, then Allow. If Safari does not ask, close Safari fully (swipe it away), reopen this page and tap Allow.');
     return;
   }
   if (!compassStarted) { startCompass(); compassStarted = true; }
@@ -125,16 +173,23 @@ async function doCamera(retry = false) {
   } catch (e) {
     const n = e?.name;
     if (n === 'NotAllowedError' || n === 'SecurityError') {
-      if (retry || iosSafari) perm.needsReload = true;
-      set('camera', 'fail', blockedHint('Camera', retry));
+      const site = await siteSetting('camera');
+      if (retry || iosSafari || site === 'granted' || reloadedFor.includes('camera')) perm.needsReload = true;
+      // Safari can refuse a page until it reloads even once the site is allowed, so only elsewhere
+      // does "allowed but refused" mean the phone's own setting.
+      if (reloadedFor.includes('camera')) set('camera', 'fail', afterReloadHint('Camera'));
+      else if (site === 'granted' && !iosSafari) set('camera', 'fail', deviceHint('Camera'));
+      else set('camera', 'fail', blockedHint('Camera', retry));
     }
-    else if (n === 'NotReadableError') set('camera', 'fail', 'The camera is busy. Close other apps using it, then tap Try again.');
+    else if (n === 'NotReadableError') set('camera', 'fail', 'The camera is busy. Close other apps using it, then tap Ask again.');
     else if (n === 'NotFoundError' || n === 'OverconstrainedError') set('camera', 'fail', 'No usable camera found.');
     else set('camera', 'fail', e?.message || 'Could not open the camera.');
   }
 }
 
 let locRun = 0;        // each attempt at location replaces the one before
+let geoRefused = false; // this page has been refused location before
+let geoBlame = '';      // 'device' once the phone's own setting was found to be the block
 let geoSource = null;  // the geolocation that last worked, when it isn't the page's own
 let geoFrame = null;
 
@@ -192,8 +247,19 @@ async function doLocation(retry = false) {
   }
   if (!current()) return;
   if (!started) {
+    const refusedBefore = geoRefused;
+    geoRefused = true;
+    const site = await siteSetting('geolocation');
+    if (!current()) return;
+    // Allowed for the site, yet a page that had never been refused is refused: that is the phone's
+    // Location Services (or its setting for the browser), which no reload or site setting fixes.
+    if (site === 'granted' && (!refusedBefore || geoBlame === 'device')) {
+      geoBlame = 'device';
+      set('location', 'fail', deviceHint('Location'));
+      return;
+    }
     if (retry) perm.needsReload = true;
-    set('location', 'fail', blockedHint('Location', retry));
+    set('location', 'fail', reloadedFor.includes('location') ? afterReloadHint('Location') : blockedHint('Location', retry));
     return;
   }
   if (sensors.pos?.t >= t0) { set('location', 'ok'); return; }
@@ -208,11 +274,11 @@ async function doLocation(retry = false) {
 async function doModel() {
   set('model', 'wait', 'Downloading (about 18 MB)…');
   try { await loadModel(); set('model', 'ok'); }
-  catch { set('model', 'fail', 'Download failed. Check your connection, then tap Try again.'); }
+  catch { set('model', 'fail', 'Download failed. Check your connection, then tap Ask again.'); }
 }
 
 /* Coming back from the Settings app, or changing the setting from the browser's menu,
-   retries a blocked check by itself, so the player doesn't have to find Try again. */
+   retries a blocked check by itself, so the player doesn't have to find Ask again. */
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && video && perm.status.location.state === 'fail') doLocation(true);
 });
