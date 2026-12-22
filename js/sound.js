@@ -10,6 +10,7 @@ export function setSound(on) {
 }
 
 export function unlockAudio() {
+  unlockVoice();
   try {
     ac = ac || new (window.AudioContext || window.webkitAudioContext)();
     if (ac.state === 'suspended') ac.resume();
@@ -22,6 +23,50 @@ export function unlockAudio() {
 }
 
 const ready = () => ac && audio.on;
+
+/* ---------- announcer: short callouts through the phone's own speech engine ---------- */
+
+export const voice = { on: localStorage.getItem('camtag-voice') !== 'off' };
+let spoken = false, chosen;
+
+export function setVoice(on) {
+  voice.on = on;
+  localStorage.setItem('camtag-voice', on ? 'on' : 'off');
+  if (!on) try { window.speechSynthesis?.cancel(); } catch { /* nothing to stop */ }
+}
+
+/** iOS only speaks once something has been spoken from a tap. */
+function unlockVoice() {
+  if (spoken || !window.speechSynthesis) return;
+  try {
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    speechSynthesis.speak(u);
+    spoken = true;
+  } catch { /* no speech on this phone */ }
+}
+
+function pickVoice() {
+  if (chosen !== undefined) return chosen;
+  const all = window.speechSynthesis.getVoices();
+  if (!all.length) return null; // still loading: the default voice will do this time
+  const en = all.filter((v) => /^en[-_]/i.test(v.lang));
+  chosen = en.find((v) => /Daniel|Arthur|Google UK English Male|Aaron|Fred/i.test(v.name)) || en.find((v) => v.localService) || en[0] || null;
+  return chosen;
+}
+
+export function say(text) {
+  if (!audio.on || !voice.on || !window.speechSynthesis) return;
+  try {
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickVoice();
+    if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
+    u.rate = 1.08; u.pitch = 0.7;
+    // Drop a stale backlog, but give Safari a moment after cancel() or it skips the next line.
+    if (speechSynthesis.pending) { speechSynthesis.cancel(); setTimeout(() => speechSynthesis.speak(u), 80); }
+    else speechSynthesis.speak(u);
+  } catch { /* no speech on this phone */ }
+}
 
 function tone({ freq = 440, to = freq, dur = 0.12, type = 'square', vol = 0.15, delay = 0 }) {
   if (!ready()) return;

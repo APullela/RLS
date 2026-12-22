@@ -4,7 +4,7 @@ import { sensors, compassLabel } from './sensors.js';
 import { analyzeFrame } from './vision.js';
 import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint } from './permissions.js';
 import { Net, LocalNet, cleanCode } from './net.js';
-import { sfx, unlockAudio, audio, setSound } from './sound.js';
+import { sfx, unlockAudio, audio, setSound, voice, setVoice, say } from './sound.js';
 import { paintIcons, weaponSvg, icon, topoDataUrl } from './art.js';
 import { drawCard, shareBlob } from './card.js';
 
@@ -667,10 +667,12 @@ async function runLockLoop() {
 $('#menuBtn').addEventListener('click', () => {
   trigger = false;
   $('#menuSound').checked = audio.on;
+  $('#menuVoice').checked = voice.on;
   $('#menu').classList.remove('hidden');
 });
 $('#menuResume').addEventListener('click', () => $('#menu').classList.add('hidden'));
 $('#menuSound').addEventListener('change', (e) => { setSound(e.target.checked); $('#soundToggle').checked = e.target.checked; });
+$('#menuVoice').addEventListener('change', (e) => { setVoice(e.target.checked); if (e.target.checked) say('Announcer on'); });
 $('#menuHelp').addEventListener('click', () => { $('#menu').classList.add('hidden'); $('#tips').classList.remove('hidden'); });
 $('#menuLeave').addEventListener('click', () => {
   if (view?.phase === 'playing' && !view.practice && !confirm('Leave the game? You will be out of this round.')) return;
@@ -1289,6 +1291,7 @@ function roundEndSound() {
   else won = view.winner === me.id;
   const draw = !view.practice && view.winner == null && view.winnerTeam == null;
   if (won) { sfx.win(); vibrate([60, 40, 60, 40, 160]); } else if (draw) sfx.beep(true); else sfx.lose();
+  setTimeout(() => say(view.practice ? (won ? 'New record' : 'Time') : won ? 'Victory' : draw ? 'Draw' : 'Defeat'), 700); // after the fanfare starts
 }
 
 // Practice: the round's score against this phone's best.
@@ -1422,7 +1425,7 @@ function onServerMsg(msg) {
           screen.orientation?.lock?.('portrait').catch(() => {}); // only allowed when installed or fullscreen
           if (!localStorage.getItem('camtag-tips')) $('#tips').classList.remove('hidden');
         }
-        if (prev === 'lobby' && msg.phase === 'scatter') { vibrate([60, 40, 60]); sfx.beep(); clearKillCams(); }
+        if (prev === 'lobby' && msg.phase === 'scatter') { vibrate([60, 40, 60]); sfx.beep(); clearKillCams(); if (!msg.practice) say('Spread out'); }
         if (prev !== 'over' && msg.phase === 'over') {
           const won = msg.settings.teams === 2 ? msg.winnerTeam === mine()?.team : msg.winner === me.id;
           won ? sfx.streak() : sfx.out();
@@ -1484,10 +1487,10 @@ function onServerMsg(msg) {
       break;
     }
     case 'announce':
-      if (msg.kind === 'streak') { sfx.streak(); banner(msg.text, 'streak'); }
-      else if (msg.kind === 'drop') { sfx.drop(); banner(msg.text, 'drop', 'Follow the green marker on your compass', 2400); }
-      else if (msg.kind === 'level') { sfx.streak(); vibrate([40, 30, 40]); banner(msg.text, 'streak', msg.sub || '', 2200); }
-      else if (msg.text === 'Fight!') { sfx.beep(true); banner('Fight!', 'big', view?.practice ? 'Drones incoming: find them on the radar' : '', view?.practice ? 2200 : 1200); vibrate(120); }
+      if (msg.kind === 'streak') { sfx.streak(); banner(msg.text, 'streak'); say(msg.text.replace(':', '.')); }
+      else if (msg.kind === 'drop') { sfx.drop(); banner(msg.text, 'drop', 'Follow the green marker on your compass', 2400); say('Supply drop'); }
+      else if (msg.kind === 'level') { sfx.streak(); vibrate([40, 30, 40]); banner(msg.text, 'streak', msg.sub || '', 2200); say(msg.text.replace(':', '.')); }
+      else if (msg.text === 'Fight!') { sfx.beep(true); banner('Fight!', 'big', view?.practice ? 'Drones incoming: find them on the radar' : '', view?.practice ? 2200 : 1200); vibrate(120); say(view?.practice ? 'Drones incoming' : 'Fight'); }
       else banner(msg.text, msg.kind === 'big' ? 'big' : '');
       break;
     case 'loot':

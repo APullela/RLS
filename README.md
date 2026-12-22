@@ -49,6 +49,7 @@ The host can also set starting HP, the time limit, the zone size, the spread-out
 - **Kill cam:** each eliminating shot sends a stamped photo of the moment to the player who was hit. The photo of the round's final kill goes to everyone, and each player's own kill photos appear on their results screen. Photos are held in memory only and go only to the phones in the game.
 - Round wins add up across a session and show as a trophy count in the lobby and results.
 - **Share result** on the results screen makes a picture of the round (winner, final shot, standings) for a group chat.
+- An **announcer voice** (the phone's own speech engine) calls the start, streaks, level-ups, supply drops and the result. Turn it off in the menu.
 
 ## How a hit is decided
 
