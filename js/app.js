@@ -701,6 +701,23 @@ function hitmarker(kind) {
   h.className = ''; void h.offsetWidth; h.className = `on ${kind}`;
 }
 
+// Damage numbers float up from the crosshair; a kill also flashes a skull.
+function popDamage(dmg, kind) {
+  const el = document.createElement('span');
+  el.className = `dmgpop ${kind}`;
+  el.textContent = dmg;
+  el.style.setProperty('--dx', `${Math.round((Math.random() - 0.5) * 70)}px`);
+  $('#game').appendChild(el);
+  setTimeout(() => el.remove(), 900);
+  if (kind === 'kill') {
+    const k = document.createElement('span');
+    k.className = 'killpop';
+    k.innerHTML = icon('skull');
+    $('#game').appendChild(k);
+    setTimeout(() => k.remove(), 1000);
+  }
+}
+
 function addFeed(text) {
   const li = document.createElement('li');
   li.textContent = text;
@@ -1014,6 +1031,7 @@ function onServerMsg(msg) {
       if (msg.hit) {
         const kind = msg.killed ? 'kill' : msg.head ? 'head' : 'hit';
         hitmarker(kind);
+        if (msg.dmg) popDamage(msg.dmg, kind);
         shotMessage(msg.killed ? `Eliminated ${msg.target}!` : `${msg.head ? 'HEADSHOT · ' : ''}${msg.target} −${msg.dmg} · ${msg.dist} m`, kind);
         if (msg.killed) { sfx.kill(); vibrate([30, 30, 60]); } else if (msg.head) sfx.head(); else sfx.hit();
       } else if (!msg.quiet) {
