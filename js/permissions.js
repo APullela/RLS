@@ -187,6 +187,16 @@ async function doCamera(retry = false) {
   }
 }
 
+/** Lets go of the back camera: most phones run one camera at a time. */
+export function stopCamera() {
+  try { video?.srcObject?.getTracks().forEach((t) => t.stop()); } catch { /* already gone */ }
+  if (video) video.srcObject = null;
+}
+/** Opens the back camera again after the front one had it. */
+export function restartCamera() {
+  return video && !video.srcObject ? doCamera() : Promise.resolve();
+}
+
 let locRun = 0;        // each attempt at location replaces the one before
 let geoRefused = false; // this page has been refused location before
 let geoBlame = '';      // 'device' once the phone's own setting was found to be the block

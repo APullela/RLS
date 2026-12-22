@@ -420,6 +420,31 @@ em.wins svg { width: 12px; height: 12px; }
 .swatch:disabled { opacity: 0.3; }
 .swatch .tk { font: 700 9px var(--display); color: #fff; letter-spacing: 0.04em; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #myColorName { font-weight: 700; }
+.colour { gap: 12px; }
+
+/* exact shade: a hue track; stretches too close to another player are shaded, with their initials */
+.hue { position: relative; padding: 4px 0 22px; }
+#hueRange { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; padding: 0; margin: 0; background: transparent; border: 0; box-shadow: none; display: block; }
+#hueRange::-webkit-slider-runnable-track { height: 14px; border-radius: 7px; background: var(--track); }
+#hueRange::-moz-range-track { height: 14px; border-radius: 7px; background: var(--track); }
+#hueRange::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -7px; border-radius: 50%; background: var(--c, #888); border: 3px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+#hueRange::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--c, #888); border: 3px solid #fff; }
+#hueRange:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 8px; }
+.hue-marks { position: absolute; left: 14px; right: 14px; top: 0; bottom: 0; pointer-events: none; }
+.hue-marks i { position: absolute; top: 11px; height: 14px; background: repeating-linear-gradient(135deg, rgba(7, 9, 12, 0.85) 0 3px, rgba(7, 9, 12, 0.55) 3px 6px); }
+.hue-marks b { position: absolute; bottom: 0; transform: translateX(-50%); font: 700 11px/16px var(--display); color: var(--c); white-space: nowrap; }
+.hue-marks b::before { content: ""; position: absolute; left: 50%; bottom: 17px; width: 2px; height: 22px; margin-left: -1px; background: var(--c); }
+
+/* match my shirt: the front camera, with a box for the shirt */
+#shirtScan { position: fixed; inset: 0; z-index: 9; background: var(--bg); display: flex; flex-direction: column; gap: var(--sp-2); padding: calc(var(--sp-2) + var(--safe-t)) var(--sp-2) calc(var(--sp-2) + var(--safe-b)); }
+#shirtScan[hidden] { display: none; }
+.scan-view { position: relative; width: min(100%, calc(62vh * var(--ar, 0.75))); aspect-ratio: var(--ar, 0.75); margin: 0 auto; border-radius: 6px; overflow: hidden; background: #000; }
+#selfie { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.scan-box { position: absolute; left: 30%; top: 58%; width: 40%; height: 32%; border: 2px dashed #fff; border-radius: 6px; box-shadow: 0 0 0 999px rgba(7, 9, 12, 0.45); display: grid; place-items: start center; }
+.scan-box span { margin-top: -26px; font: 600 13px var(--display); color: #fff; }
+.scan-card { max-width: 460px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: var(--sp-1); }
+.scan-card p { margin: 0; }
+.scan-actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: var(--sp-1); margin-top: var(--sp-1); }
 
 .settings { display: flex; flex-direction: column; gap: 10px; }
 .setting { display: flex; flex-direction: column; gap: 6px; }

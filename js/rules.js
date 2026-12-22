@@ -1,15 +1,41 @@
 // Pure game rules: no DOM, no network. The host runs resolveShot() as referee.
 
-// Six shirt colours, spread around the hue wheel so a camera can tell them apart.
-export const COLORS = [
-  { name: 'Red',     hex: '#ff3b30', hue: 0   },
-  { name: 'Yellow',  hex: '#ffd60a', hue: 55  },
-  { name: 'Green',   hex: '#30d158', hue: 125 },
-  { name: 'Cyan',    hex: '#40c8e0', hue: 188 },
-  { name: 'Blue',    hex: '#2f6bff', hue: 228 },
-  { name: 'Magenta', hex: '#e040fb', hue: 295 },
-];
-export const MAX_PLAYERS = COLORS.length;
+// Shirt colours: any hue in 5° steps, so players can match the shirt they own. A colour is its
+// index here (hue = index × 5). Six well-spread ones are offered first. Two players' colours
+// must be MIN_HUE_GAP apart so a camera can tell them apart.
+export const HUE_STEP = 5;
+export const MIN_HUE_GAP = 40;
+// The original six keep their exact shade and hue (Cyan and Blue sit 2° off the 5° grid).
+const PRESET = { 0: ['#ff3b30', 0], 55: ['#ffd60a', 55], 125: ['#30d158', 125], 190: ['#40c8e0', 188], 230: ['#2f6bff', 228], 295: ['#e040fb', 295] };
+// Name bands are narrower than MIN_HUE_GAP, so two players never share a colour name.
+const HUE_NAMES = [[10, 'Red'], [35, 'Orange'], [50, 'Amber'], [65, 'Yellow'], [90, 'Lime'], [130, 'Green'], [160, 'Jade'],
+  [195, 'Cyan'], [215, 'Sky'], [245, 'Blue'], [270, 'Violet'], [285, 'Purple'], [310, 'Magenta'], [330, 'Pink'], [345, 'Rose'], [360, 'Red']];
+function hueHex(h, s = 0.9, l = 0.56) {
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+  return `#${[f(0), f(8), f(4)].map((x) => Math.round(x * 255).toString(16).padStart(2, '0')).join('')}`;
+}
+export const COLORS = Array.from({ length: 360 / HUE_STEP }, (_, i) => {
+  const [hex, hue] = PRESET[i * HUE_STEP] || [hueHex(i * HUE_STEP), i * HUE_STEP];
+  return { name: HUE_NAMES.find(([top]) => hue <= top)[1], hex, hue };
+});
+export const PRESETS = Object.keys(PRESET).map((h) => h / HUE_STEP);
+export const MAX_PLAYERS = 6;
+/** The colour index closest to a hue in degrees. */
+export const colorOf = (hue) => Math.round((((hue % 360) + 360) % 360) / HUE_STEP) % COLORS.length;
+/** The first of `others` (colour indexes) too close to colour i for a camera to tell apart, if any. */
+export function colorClash(i, others) {
+  return others.find((o) => angDiff(COLORS[i].hue, COLORS[o].hue) < MIN_HUE_GAP);
+}
+/** A colour for a newcomer: the first preset clear of everyone, else the hue farthest from them all. */
+export function freeColor(used) {
+  const room = (i) => Math.min(360, ...used.map((u) => angDiff(COLORS[i].hue, COLORS[u].hue)));
+  const preset = PRESETS.find((i) => room(i) >= MIN_HUE_GAP);
+  if (preset != null) return preset;
+  let best = 0;
+  for (let i = 1; i < COLORS.length; i++) if (room(i) > room(best)) best = i;
+  return best;
+}
 export const HUE_TOLERANCE = 25;   // degrees of hue a shirt may differ from its colour
 export const STALE_MS = 12000;     // GPS fixes older than this are ignored
 

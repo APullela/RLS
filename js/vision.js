@@ -71,6 +71,25 @@ function torsoHue([x, y, w, h], W, H) {
   const rw = Math.max(1, Math.min(W - rx, Math.round(w * 0.4)));
   const rh = Math.max(1, Math.min(H - ry, Math.round(h * (bottom - top))));
   if (rw < 2 || rh < 2) return null;
+  return regionHue(rx, ry, rw, rh);
+}
+
+/**
+ * Shirt hue from the front camera, for matching your colour to the shirt you have on:
+ * the box is a share of the frame ({x, y, w, h} from 0 to 1). undefined until the camera
+ * has a frame, null when the shirt isn't one clear colour. Same maths as a shot reads.
+ */
+export function shirtHue(video, box) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return undefined;
+  const W = 160, H = Math.round(W * vh / vw);
+  canvas.width = W; canvas.height = H;
+  ctx.drawImage(video, 0, 0, W, H);
+  return regionHue(Math.round(box.x * W), Math.round(box.y * H), Math.max(2, Math.round(box.w * W)), Math.max(2, Math.round(box.h * H)));
+}
+
+/** Dominant hue of a patch of the canvas, or null if it isn't clearly one colour. */
+function regionHue(rx, ry, rw, rh) {
   const d = ctx.getImageData(rx, ry, rw, rh).data;
 
   const bins = new Float32Array(36);

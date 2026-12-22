@@ -155,10 +155,16 @@
       <p id="loadoutNote" class="hint note" hidden>Gun game: everyone starts with the Rifle and moves up one weapon per kill: Rifle → SMG → Shotgun → Sniper → Pistol. Your pick here comes back after the round.</p>
       <div id="weaponPick" class="weapons"></div>
 
-      <div class="not-practice">
+      <div class="not-practice colour">
         <h2 class="sect">Your colour <span id="myColorName"></span></h2>
-        <p class="hint">Wear something this colour on your chest. Plain and bright works best.</p>
+        <p class="hint">Pick the colour of the shirt you have on. Plain and bright reads best; no two players can be too alike.</p>
         <div id="colorPick"></div>
+        <div class="hue">
+          <input id="hueRange" type="range" min="0" max="355" step="5" value="0" aria-label="Exact shade">
+          <div id="hueMarks" class="hue-marks" aria-hidden="true"></div>
+        </div>
+        <button id="scanBtn" class="wide"><i data-icon="camera"></i>Match my shirt with the camera</button>
+        <p id="colorMsg" class="msg" role="status"></p>
       </div>
 
       <div class="not-practice">
@@ -181,6 +187,21 @@
       <p id="atColor" class="hint"></p>
       <p id="atSensors" class="hint"></p>
       <button id="atClose" class="primary">Done</button>
+    </div>
+  </div>
+
+  <div id="shirtScan" hidden>
+    <div class="scan-view">
+      <video id="selfie" playsinline muted autoplay></video>
+      <div class="scan-box" aria-hidden="true"><span>Shirt here</span></div>
+    </div>
+    <div class="scan-card">
+      <p id="scanRead" class="at-big" role="status">Opening the front camera…</p>
+      <p id="scanHint" class="hint"></p>
+      <div class="scan-actions">
+        <button id="scanCancel">Cancel</button>
+        <button id="scanUse" class="primary" disabled>Use this colour</button>
+      </div>
     </div>
   </div>
 

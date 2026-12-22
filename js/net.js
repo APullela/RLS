@@ -1,6 +1,6 @@
 // Peer-to-peer rooms over WebRTC (PeerJS). The host's phone is the room and the referee.
 
-const PREFIX = 'camtag-v1-';
+const PREFIX = 'camtag-v2-'; // v2: colours are any hue (72 of them), not six
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 // PeerJS's own relay (TURN) servers no longer exist, so phones must reach each other directly.

@@ -5,6 +5,7 @@ import {
   COLORS, MAX_PLAYERS, WEAPONS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, HEAL_HP,
   SIDEARM, SWAP_MS, RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER, DRONE, DRONE_KINDS, PRACTICE_MS, HILL,
   droneBearing, angDiff, resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor, destination, grenadeDamage,
+  colorClash, freeColor,
 } from './rules.js';
 
 export const TEAMS = [{ name: 'Alpha', hex: '#ff9f0a' }, { name: 'Bravo', hex: '#64d2ff' }];
@@ -169,7 +170,14 @@ export class Referee {
       case 'color': {
         const c = msg.color;
         if (!p || this.phase !== 'lobby' || !Number.isInteger(c) || c < 0 || c >= COLORS.length) return;
-        if (this.list().some((q) => q.color === c && q.id !== from)) return;
+        const others = this.list().filter((q) => q.id !== from);
+        const clash = colorClash(c, others.map((q) => q.color));
+        if (clash != null) {
+          const who = others.find((q) => q.color === clash);
+          this.send(from, { t: 'colorNo', text: `Too close to ${who.name}'s ${COLORS[clash].name}: the camera couldn't tell you apart.` });
+          this.push(); // puts their picker back on the colour they still have
+          return;
+        }
         p.color = c; this.push();
         return;
       }
@@ -235,8 +243,7 @@ export class Referee {
     if (known) return this.rebind(known, from, now);
     if (this.phase !== 'lobby') { this.send(from, { t: 'reject', retry: true, text: 'That round has already started. You can join once it ends and the host is back in the lobby: the code is filled in for you.' }); return 'kick'; }
     if (this.players.size >= MAX_PLAYERS) { this.send(from, { t: 'reject', text: `That game is full (${MAX_PLAYERS} players).` }); return 'kick'; }
-    const used = new Set(this.list().map((q) => q.color));
-    const color = COLORS.findIndex((_, i) => !used.has(i));
+    const color = freeColor(this.list().map((q) => q.color));
     const name = String(msg.name || 'Player').replace(/\s+/g, ' ').trim().slice(0, 16) || 'Player';
     const weapon = WEAPONS[msg.weapon] ? msg.weapon : DEFAULT_WEAPON;
     const p = { id: from, token, name, color, weapon, pick: weapon, level: 0, wins: 0, team: this.smallerTeam(), connected: true, goneSince: 0, ready: false, lastSeen: now, lastShot: 0, pos: null };

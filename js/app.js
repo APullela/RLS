@@ -1,8 +1,8 @@
-import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, SIDEARM, SWAP_MS, MODES, MEDKITS, HEAL_MS, GRENADES, GRENADE, GUN_ORDER, DRONE, droneBearing, distance, bearing, zoneRadius, nearestColor } from './rules.js';
+import { COLORS, PRESETS, colorOf, colorClash, angDiff, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, SIDEARM, SWAP_MS, MODES, MEDKITS, HEAL_MS, GRENADES, GRENADE, GUN_ORDER, DRONE, droneBearing, distance, bearing, zoneRadius, nearestColor } from './rules.js';
 import { Referee, SETTINGS, TIMEOUT_MS, TEAMS } from './referee.js';
 import { sensors, compassLabel } from './sensors.js';
-import { analyzeFrame } from './vision.js';
-import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint, noteReload } from './permissions.js';
+import { analyzeFrame, shirtHue } from './vision.js';
+import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint, noteReload, stopCamera, restartCamera } from './permissions.js';
 import { Net, LocalNet, cleanCode } from './net.js';
 import { sfx, unlockAudio, audio, setSound, voice, setVoice, say } from './sound.js';
 import { paintIcons, weaponSvg, icon, topoDataUrl } from './art.js';
@@ -469,8 +469,127 @@ function renderSettings() {
 }
 $('#colorPick').addEventListener('click', (e) => {
   const b = e.target.closest('[data-color]');
-  if (b && !b.disabled) net.toHost({ t: 'color', color: Number(b.dataset.color) });
+  if (b && !b.disabled) pickColor(Number(b.dataset.color));
 });
+function pickColor(i) {
+  setMsg($('#colorMsg'), '');
+  net.toHost({ t: 'color', color: i });
+}
+const otherPlayers = () => (view?.players || []).filter((p) => p.id !== me.id);
+/** The player whose colour is too close to colour i, if any. */
+function clashWith(i) {
+  const others = otherPlayers();
+  const c = colorClash(i, others.map((p) => p.color));
+  return c == null ? null : others.find((p) => p.color === c);
+}
+const clashText = (who) => `Too close to ${who.name}'s ${COLORS[who.color].name}: the camera couldn't tell you apart.`;
+function showMyColor(i) {
+  $('#myColorName').textContent = COLORS[i].name;
+  $('#myColorName').style.color = COLORS[i].hex;
+}
+
+// The exact shade: a hue slider. Stretches too close to someone else's colour are shaded, with
+// their initials, and the host turns those down too.
+const hueRange = $('#hueRange');
+let hueEditing = false;
+hueRange.style.setProperty('--track', `linear-gradient(90deg, ${COLORS.filter((_, i) => i % 3 === 0).map((c) => `${c.hex} ${(c.hue / 355 * 100).toFixed(1)}%`).join(', ')}, ${COLORS.at(-1).hex} 100%)`);
+hueRange.addEventListener('input', () => {
+  hueEditing = true;
+  const i = colorOf(Number(hueRange.value));
+  hueRange.style.setProperty('--c', COLORS[i].hex);
+  showMyColor(i);
+  const who = clashWith(i);
+  setMsg($('#colorMsg'), who ? clashText(who) : '', !!who);
+});
+hueRange.addEventListener('change', () => {
+  hueEditing = false;
+  const i = colorOf(Number(hueRange.value));
+  if (clashWith(i)) { if (view) renderLobby(); return; } // back to the colour they have; the note stays
+  pickColor(i);
+});
+function renderHue(m) {
+  if (!m) return;
+  if (!hueEditing) {
+    hueRange.value = COLORS[m.color].hue;
+    hueRange.style.setProperty('--c', COLORS[m.color].hex);
+  }
+  const at = (h) => `${(Math.min(355, Math.max(0, h)) / 355 * 100).toFixed(2)}%`;
+  setHTML($('#hueMarks'), otherPlayers().map((p) => {
+    const h = COLORS[p.color].hue, lo = h - 37.5, hi = h + 37.5;
+    const spans = lo < 0 ? [[0, hi], [360 + lo, 355]] : hi > 355 ? [[lo, 355], [0, hi - 360]] : [[lo, hi]];
+    return spans.filter(([a, b]) => b > a).map(([a, b]) => `<i style="left:${at(a)};right:calc(100% - ${at(b)})"></i>`).join('')
+      + `<b style="left:${at(h)};--c:${COLORS[p.color].hex}">${esc(initials(p.name))}</b>`;
+  }).join(''));
+}
+
+// Match my shirt: the front camera looks at the shirt you have on and picks its colour.
+let scan = null;
+const SCAN_BOX = { x: 0.3, y: 0.58, w: 0.4, h: 0.32 }; // share of the frame, drawn on screen too
+$('#scanBtn').addEventListener('click', openScan);
+$('#scanCancel').addEventListener('click', () => closeScan());
+$('#scanUse').addEventListener('click', () => {
+  const i = scan?.pick;
+  closeScan();
+  if (i != null) pickColor(i);
+});
+async function openScan() {
+  if (scan) return;
+  const s = (scan = { reads: [], pick: null, timer: 0, stream: null });
+  const v = $('#selfie');
+  $('#shirtScan').hidden = false;
+  document.body.classList.add('scanning');
+  $('#scanUse').disabled = true;
+  $('#scanRead').textContent = 'Opening the front camera…';
+  $('#scanHint').textContent = 'Hold your phone out like a selfie and get your shirt inside the box.';
+  stopCamera(); // most phones run one camera at a time
+  try {
+    s.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
+  } catch {
+    if (scan !== s) return;
+    $('#scanRead').textContent = "The front camera didn't open.";
+    $('#scanHint').textContent = 'Pick your colour from the list instead.';
+    return;
+  }
+  if (scan !== s) { s.stream.getTracks().forEach((t) => t.stop()); return; }
+  v.srcObject = s.stream;
+  await v.play().catch(() => {});
+  s.timer = setInterval(() => readShirt(s, v), 200);
+}
+function readShirt(s, v) {
+  if (scan !== s) return;
+  if (v.videoWidth) $('#shirtScan .scan-view').style.setProperty('--ar', String(v.videoWidth / v.videoHeight));
+  const h = shirtHue(v, SCAN_BOX);
+  if (h === undefined) return; // no frame yet
+  s.reads.push(h);
+  if (s.reads.length > 8) s.reads.shift();
+  const good = s.reads.filter((x) => x != null);
+  let pick = null, read = 'Looking for one clear colour…', hint = 'Plain, bright shirts in good light read best.';
+  if (good.length >= 5) {
+    const mean = (Math.atan2(good.reduce((a, x) => a + Math.sin(x * Math.PI / 180), 0), good.reduce((a, x) => a + Math.cos(x * Math.PI / 180), 0)) * 180 / Math.PI + 360) % 360;
+    if (good.every((x) => angDiff(x, mean) < 15)) {
+      const i = colorOf(mean);
+      const who = clashWith(i);
+      read = `<span class="at-swatch" style="background:${COLORS[i].hex}"></span>Your shirt reads ${COLORS[i].name}`;
+      hint = who ? `${clashText(who)} One of you needs another shirt.` : 'Hold still, then tap Use this colour.';
+      if (!who) pick = i;
+    } else read = 'Hold still…';
+  }
+  s.pick = pick;
+  $('#scanRead').innerHTML = read;
+  $('#scanHint').textContent = hint;
+  $('#scanUse').disabled = pick == null;
+}
+function closeScan() {
+  const s = scan;
+  if (!s) return;
+  scan = null;
+  clearInterval(s.timer);
+  s.stream?.getTracks().forEach((t) => t.stop());
+  $('#selfie').srcObject = null;
+  $('#shirtScan').hidden = true;
+  document.body.classList.remove('scanning');
+  restartCamera();
+}
 $('#settingsBox').addEventListener('click', (e) => {
   const b = e.target.closest('[data-k]');
   if (!b || !net.isHost) return;
@@ -494,17 +613,15 @@ function renderLobby() {
   renderSettings();
   $('#loadoutNote').hidden = view.settings.mode !== 'gun';
 
-  setHTML($('#colorPick'), COLORS.map((c, i) => {
-    const owner = players.find((p) => p.color === i);
-    const taken = !!owner && owner.id !== me.id;
-    const label = owner ? `${c.name}: ${owner.name}` : c.name;
-    const tag = owner ? (owner.id === me.id ? 'You' : owner.name.slice(0, 5)) : c.name;
-    return `<button class="swatch${m?.color === i ? ' mine' : ''}" style="--c:${c.hex}" data-color="${i}"${taken ? ' disabled' : ''} aria-label="${esc(label)}">${SHIRT}<span class="tk">${esc(tag)}</span></button>`;
+  setHTML($('#colorPick'), PRESETS.map((i) => {
+    const c = COLORS[i];
+    const who = clashWith(i);
+    const label = who ? `${c.name}: too close to ${who.name}'s colour` : c.name;
+    const tag = m?.color === i ? 'You' : who ? who.name.slice(0, 5) : c.name;
+    return `<button class="swatch${m?.color === i ? ' mine' : ''}" style="--c:${c.hex}" data-color="${i}"${who ? ' disabled' : ''} aria-label="${esc(label)}">${SHIRT}<span class="tk">${esc(tag)}</span></button>`;
   }).join(''));
-  if (m) {
-    $('#myColorName').textContent = COLORS[m.color].name;
-    $('#myColorName').style.color = COLORS[m.color].hex;
-  }
+  renderHue(m);
+  if (m && !hueEditing) showMyColor(m.color);
 
   $('#squadCount').textContent = `${players.length}/6`;
   const teams = view.settings.teams === 2;
@@ -558,13 +675,11 @@ $('#aimTestBtn').addEventListener('click', async () => {
     if (r.person) {
       if (r.hue == null) colour = 'Shirt colour: not clear (plain, bright colours work best)';
       else {
-        const all = COLORS.map((_, i) => i);
-        const ci = nearestColor(r.hue, all);
-        if (ci === null || ci === -1) colour = `Shirt colour: in between (hue ${Math.round(r.hue)}°). Try a brighter shirt.`;
-        else {
-          const owner = view?.players.find((p) => p.color === ci);
-          colour = `<span class="at-swatch" style="background:${COLORS[ci].hex}"></span>Shirt reads ${COLORS[ci].name}${owner ? ` = ${esc(owner.name)}` : ' (nobody has this colour)'}`;
-        }
+        const near = colorOf(r.hue);
+        const ci = nearestColor(r.hue, [...new Set((view?.players || []).map((p) => p.color))]);
+        const owner = ci != null && ci >= 0 ? view.players.find((p) => p.color === ci) : null;
+        const whose = owner ? ` = ${esc(owner.name)}` : ci === null ? " (between two players' colours)" : ' (nobody has this colour)';
+        colour = `<span class="at-swatch" style="background:${COLORS[near].hex}"></span>Shirt reads ${COLORS[near].name}${whose}`;
       }
     }
     $('#atColor').innerHTML = colour;
@@ -1948,6 +2063,9 @@ function onServerMsg(msg) {
       break;
     case 'feed':
       addFeed(msg.text, msg.kill);
+      break;
+    case 'colorNo':
+      setMsg($('#colorMsg'), msg.text, true);
       break;
     case 'reject':
       alert(msg.text);

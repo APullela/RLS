@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Referee } from '../js/referee.js';
-import { WEAPONS, COLORS, GRENADE, DROP, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS, PROTECT_MS, GUN_ORDER, DRONE, DRONE_KINDS, droneBearing, SWAP_MS } from '../js/rules.js';
+import { WEAPONS, COLORS, PRESETS, colorOf, GRENADE, DROP, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS, PROTECT_MS, GUN_ORDER, DRONE, DRONE_KINDS, droneBearing, SWAP_MS } from '../js/rules.js';
 const COLORS_HUE = (i) => COLORS[i].hue;
 
 // ~1e-4 deg lat = 11.1 m
@@ -47,6 +47,16 @@ const north = { heading: 0, person: true, hue: null };
   g.ref.handle('A', { t: 'weapon', weapon: 'bazooka' });
   assert.equal(g.p('A').weapon, 'sniper');
   assert.equal(g.ref.handle('Z', { t: 'join', name: 'Z' }), 'ok');
+  // Colours: newcomers get the next free preset; a pick too close to someone else's is refused
+  assert.deepEqual([g.p('H').color, g.p('A').color, g.p('Z').color], PRESETS.slice(0, 3));
+  g.ref.handle('A', { t: 'color', color: colorOf(20) });
+  assert.equal(g.p('A').color, PRESETS[1], 'orange-red is too close to the host\'s red');
+  assert.match(g.last('A', 'colorNo').text, /Too close to H's Red/);
+  g.ref.handle('A', { t: 'color', color: colorOf(300) });
+  assert.equal(g.p('A').color, colorOf(300), 'magenta is clear of everyone');
+  g.ref.handle('A', { t: 'color', color: 72 });
+  assert.equal(g.p('A').color, colorOf(300), 'out of range ignored');
+  g.ref.handle('A', { t: 'color', color: PRESETS[1] });
   {
     const late = setup();
     late.ref.handle('H', { t: 'start' });
