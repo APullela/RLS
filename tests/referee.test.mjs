@@ -684,3 +684,33 @@ console.log('all referee tests passed');
   g.ref.handle('H', { t: 'shot', heading: 90, person: false, hue: null });
   assert.equal(whizzes('B'), 1, 'B hears one aimed their way');
 }
+
+// Team pings go to teammates, placed from where the pinger stands; never to the enemy
+{
+  const g = setup({ players: ['H', 'A', 'B', 'C'] });
+  g.ref.handle('H', { t: 'settings', teams: 2 });
+  g.ref.handle('H', { t: 'start' });
+  g.advance(1000);
+  g.ref.handle('H', { t: 'mark', heading: 45 });
+  const mate = [...g.ref.players.values()].find((p) => p.id !== 'H' && p.team === g.p('H').team);
+  const foes = [...g.ref.players.values()].filter((p) => p.team !== g.p('H').team);
+  const m = g.last(mate.id, 'mark');
+  assert.equal(m.heading, 45);
+  assert.equal(m.by, 'H');
+  assert.equal(m.dist, Math.round(distance(mate.pos, g.p('H').pos)));
+  assert.equal(m.bearing, Math.round(bearing(mate.pos, g.p('H').pos)));
+  for (const f of foes) assert.equal(g.last(f.id, 'mark'), undefined, 'enemies never see pings');
+  assert.equal(g.last('H', 'mark').self, true, 'the pinger sees their own');
+  g.ref.handle('H', { t: 'mark', heading: 90 });
+  assert.equal(g.last(mate.id, 'mark').heading, 45, 'one ping per 1.5 s');
+  g.advance(1600);
+  g.ref.handle('H', { t: 'mark', heading: 450 });
+  assert.equal(g.last(mate.id, 'mark').heading, 90, 'headings are normalised');
+}
+{
+  const g = setup();
+  g.ref.handle('H', { t: 'start' });
+  g.advance(1000);
+  g.ref.handle('H', { t: 'mark', heading: 45 });
+  assert.equal(g.last('A', 'mark'), undefined, 'no pings in free-for-all');
+}

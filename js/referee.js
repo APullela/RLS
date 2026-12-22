@@ -16,6 +16,7 @@ const GRACE_MS = 45000;     // a dropped player has this long to reconnect mid-g
 const PHOTO_MS = 10000;     // a kill-cam photo must follow its kill within this
 const NEAR_MISS_DEG = 25;   // a shot this close to your bearing that misses you is heard going past
 const WHIZZ_MS = 700;       // at most one near-miss warning per player in this time
+const MARK_MS = 1500;       // team pings: at most one per player in this time
 const PHOTO_MAX = 60000;    // characters in a kill-cam photo's data URL
 
 const SETTINGS = {
@@ -202,6 +203,7 @@ export class Referee {
         return;
       case 'reload': if (p) this.reload(p, now); return;
       case 'swap': if (p) this.swap(p, now); return;
+      case 'mark': if (p) this.mark(p, msg, now); return;
       case 'heal': if (p) this.heal(p, now); return;
       case 'grenade': if (p) this.throwNade(p, msg, now); return;
       case 'shot': if (p) this.shot(p, msg, now); return;
@@ -803,6 +805,19 @@ export class Referee {
     this.send(p.id, { t: 'loot', items: ['Armour +50', name] });
     this.feed(`${p.name} grabbed the supply drop`);
     this.dirty = true;
+  }
+
+  /** Team ping: the direction a player is facing, shown to their teammates from where they stand. */
+  mark(p, msg, now) {
+    if (!this.teams || !p.alive || (this.phase !== 'playing' && this.phase !== 'scatter')) return;
+    if (!Number.isFinite(msg.heading) || !p.pos || now - p.pos.t > STALE_MS || now - (p.lastMark || 0) < MARK_MS) return;
+    p.lastMark = now;
+    const heading = ((Math.round(msg.heading) % 360) + 360) % 360;
+    this.send(p.id, { t: 'mark', self: true, by: p.name, byId: p.id, heading, bearing: 0, dist: 0 });
+    for (const q of this.list()) {
+      if (q === p || q.team !== p.team || !q.connected || !q.pos || now - q.pos.t > STALE_MS) continue;
+      this.send(q.id, { t: 'mark', by: p.name, byId: p.id, heading, bearing: Math.round(bearing(q.pos, p.pos)), dist: Math.round(distance(q.pos, p.pos)) });
+    }
   }
 
   /** Team games: where your teammates are, relative to you. Enemies are never included. */

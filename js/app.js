@@ -978,6 +978,22 @@ const RADAR_RANGE = 80;              // metres from the centre to the rim
 const FOV = (26 * Math.PI) / 180;    // half the camera's view, roughly
 let radarPx = 0;
 let lastRadar = 0;
+/* Team pings: a teammate's facing direction, drawn as a ray from where they stand. */
+const PING_MS = 8000, PING_RAY = 60;
+let pings = [];
+const livePings = (now) => (view?.settings.teams === 2 ? pings.filter((p) => p.until > now) : []);
+/** A point `along` metres down a ping's ray, in metres east and north of me. */
+function pingPoint(pg, along) {
+  const r = Math.PI / 180;
+  return [pg.dist * Math.sin(pg.bearing * r) + along * Math.sin(pg.heading * r), pg.dist * Math.cos(pg.bearing * r) + along * Math.cos(pg.heading * r)];
+}
+const toBearing = (east, north) => ((Math.atan2(east, north) * 180) / Math.PI + 360) % 360;
+
+$('#pingBtn').addEventListener('click', () => {
+  if (sensors.heading == null) { shotMessage('No compass reading', 'miss'); return; }
+  net.toHost({ t: 'mark', heading: sensors.heading });
+});
+
 /** Teammates from the host's last update (team games only), if it is recent. */
 let mates = null;
 const liveMates = (now) => (mates && now - mates.t < 3500 && view?.settings.teams === 2 && (view.phase === 'playing' || view.phase === 'scatter') ? mates.list : []);
@@ -1050,6 +1066,15 @@ function drawRadar(now, h, zoneInfo) {
     g.beginPath(); g.arc(x, y, 4 * dpr, 0, Math.PI * 2);
     g.fillStyle = t.alive ? COLORS[p.color]?.hex || '#fff' : 'rgba(120, 120, 120, 0.7)'; g.fill();
     g.lineWidth = 1.5 * dpr; g.strokeStyle = TEAMS[p.team]?.hex || '#fff'; g.stroke();
+  }
+  for (const pg of livePings(now)) {
+    const at = (m) => { const [e, n] = pingPoint(pg, m); return xy(toBearing(e, n), Math.hypot(e, n), false); };
+    const [x1, y1] = at(0), [x2, y2] = at(PING_RAY);
+    g.setLineDash([4 * dpr, 3 * dpr]); g.lineWidth = 2 * dpr; g.strokeStyle = 'rgba(255, 214, 10, 0.9)';
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); g.setLineDash([]);
+    const s = 4 * dpr;
+    g.beginPath(); g.moveTo(x2, y2 - s); g.lineTo(x2 + s, y2); g.lineTo(x2, y2 + s); g.lineTo(x2 - s, y2); g.closePath();
+    g.fillStyle = '#ffd60a'; g.fill();
   }
   for (const d of view.phase === 'playing' ? view.drones || [] : []) {
     const [x, y] = xy(droneBearing(d, hostNow()), DRONE.dist);
@@ -1191,6 +1216,10 @@ function hudFrame() {
     const p = view.players.find((q) => q.id === t.id);
     if (p) place(t.bearing, `mate${t.alive ? '' : ' down'}`, `${esc(p.name.slice(0, 8))} ${t.dist}m`, TEAMS[p.team]?.hex, false);
   }
+  for (const pg of livePings(now)) {
+    const [e, n] = pingPoint(pg, 40);
+    place(toBearing(e, n), 'ping', pg.self ? 'ping' : `${esc(pg.by.slice(0, 8))} ping`);
+  }
   if (sensors.pos && view.drops?.length && view.phase === 'playing') {
     for (const d of view.drops) place(bearing(sensors.pos, d), 'drop', `crate ${Math.round(distance(sensors.pos, d))}m`);
   }
@@ -1324,6 +1353,7 @@ function renderGame() {
   if (w.zoom <= 1 && zoom > 1) setZoom(1);
 
   const teams = view.settings.teams === 2;
+  $('#pingBtn').hidden = !(teams && m.alive && (view.phase === 'playing' || view.phase === 'scatter'));
   $('#meChip').style.boxShadow = teams ? `0 0 0 3px ${TEAMS[m.team].hex}` : '';
   $('#scoreList').innerHTML = players
     .filter((p) => p.id !== me.id)
@@ -1502,7 +1532,7 @@ function onServerMsg(msg) {
           if (!localStorage.getItem('camtag-tips')) $('#tips').classList.remove('hidden');
         }
         if (msg.phase === 'scatter' && (prev === 'lobby' || prev === 'over')) { // a new round (straight from the last one on a rematch)
-          me.wasAlive = true; lastCountdown = null; scanData = null;
+          me.wasAlive = true; lastCountdown = null; scanData = null; pings = [];
           vibrate([60, 40, 60]); sfx.beep(); clearKillCams();
           if (!msg.practice) say('Spread out');
         }
@@ -1594,6 +1624,15 @@ function onServerMsg(msg) {
         showCam($('#deadCam'), msg.img, `Caught on ${msg.by}'s camera · ${msg.dist} m`);
         $('#deadOverlay').classList.add('has-cam');
       }
+      break;
+    }
+    case 'mark': {
+      const now = Date.now();
+      pings = pings.filter((p) => p.byId !== msg.byId && p.until > now);
+      pings.push({ ...msg, until: now + PING_MS });
+      sfx.ping();
+      if (msg.self) shotMessage('Pinged for your team', 'hit');
+      else { addFeed(`${msg.by} pinged ${compassLabel(msg.heading).split(' ')[0]}`); vibrate([20, 40, 20]); }
       break;
     }
     case 'whizz': // shot at and missed: where it came from

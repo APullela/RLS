@@ -485,6 +485,15 @@ body.is-host .host-only { display: flex !important; }
   box-shadow: 0 0 18px rgba(255, 69, 58, 0.25), 0 4px 14px rgba(0, 0, 0, 0.45);
 }
 body.scoped #radarHud { display: none; }
+#pingBtn {
+  position: absolute; top: calc(194px + var(--safe-t)); right: 22px; width: 80px; padding: 6px 0;
+  display: flex; align-items: center; justify-content: center; gap: 5px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55); border: 1px solid rgba(255, 214, 10, 0.55); color: #ffe27a;
+  font: 700 12px var(--display); letter-spacing: 0.12em; text-transform: uppercase;
+}
+#pingBtn [data-icon] { width: 14px; height: 14px; }
+body.scoped #pingBtn { display: none; }
+#tapeMarks b.ping { --c: #ffd60a; border-bottom-color: #ffd60a; }
 #feed {
   position: absolute; top: calc(78px + var(--safe-t)); left: 10px; right: 124px;
   list-style: none; margin: 0; padding: 0;
@@ -710,7 +719,8 @@ body.scoped #scope { display: block; }
 #deadOverlay { background: rgba(60, 0, 0, 0.4); pointer-events: none; justify-content: flex-start; padding-top: 28vh; backdrop-filter: grayscale(1); -webkit-backdrop-filter: grayscale(1); }
 #deadOverlay h2 { font-size: 40px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); text-shadow: 0 3px 12px #000; }
 #deadBy { font-weight: 700; text-shadow: 0 1px 4px #000; margin: 0; }
-#overOverlay { overflow-y: auto; justify-content: flex-start; }
+/* Tall overlays scroll; .over-inner's auto margins centre them when they fit (plain centring would cut off the top). */
+#overOverlay, #tips, #menu { overflow-y: auto; justify-content: flex-start; -webkit-overflow-scrolling: touch; }
 #deadOverlay.has-cam { padding-top: calc(var(--safe-t) + 15vh); background: rgba(28, 0, 0, 0.72); }
 
 /* kill cam */
@@ -827,11 +837,12 @@ body.aimtest #lobby { visibility: hidden; }
 /* menu, tips, practice */
 .menu-btn { width: 36px; height: 30px; padding: 0; border-radius: 8px; font-size: 16px; background: rgba(0,0,0,0.55); flex: none; }
 .center-row { justify-content: center; padding: 8px; }
-.tips { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; text-align: left; font-size: 14px; color: #d0d5db; }
-.tips li { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px 10px 54px; position: relative; min-height: 52px; }
-.tips li > i { position: absolute; left: 10px; top: 10px; width: 32px; height: 32px; padding: 6px; border-radius: 6px; background: rgba(255, 69, 58, 0.14); color: var(--accent); display: flex; }
+.tips { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; text-align: left; font-size: 13px; line-height: 1.35; color: #d0d5db; }
+.tips li { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px 8px 50px; position: relative; min-height: 46px; }
+.tips li > i { position: absolute; left: 9px; top: 8px; width: 30px; height: 30px; padding: 6px; border-radius: 6px; background: rgba(255, 69, 58, 0.14); color: var(--accent); display: flex; }
 .tips li > i svg { width: 100%; height: 100%; }
 .tips b { display: block; color: #fff; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 2px; }
+#tipsOk { position: sticky; bottom: 0; z-index: 1; box-shadow: 0 -12px 28px rgba(5, 6, 8, 0.95), 0 6px 22px rgba(255, 69, 58, 0.35); } /* always reachable, however long the list */
 body.practice .not-practice { display: none !important; }
 
 /* fewer moving parts for people who ask their phone for reduced motion */
