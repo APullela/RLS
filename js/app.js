@@ -896,6 +896,20 @@ function renderResults() {
     $('#winnerText').textContent = w ? (w.id === me.id ? 'Victory!' : `${w.name} wins`) : 'Draw';
   }
   const acc = (p) => (p.stats.shots ? Math.round((p.stats.hits / p.stats.shots) * 100) : 0);
+  const champ = $('#champ');
+  const avatar = (p) => `<span class="av" style="--c:${COLORS[p.color].hex}">${esc(initials(p.name))}</span>`;
+  const stat = (p) => `${p.stats.kills} kill${p.stats.kills === 1 ? '' : 's'} · ${p.stats.dmg} damage`;
+  if (teams && view.winnerTeam != null) {
+    const t = TEAMS[view.winnerTeam];
+    const squad = players.filter((p) => p.team === view.winnerTeam);
+    champ.innerHTML = `<i class="medal">${icon('medal')}</i><div class="squad">${squad.map(avatar).join('')}</div>
+      <b style="color:${t.hex}">Team ${t.name}</b><small>${squad.map((p) => esc(p.name)).join(' · ')}</small>`;
+  } else if (!teams && w) {
+    champ.innerHTML = `<i class="medal">${icon('medal')}</i>${avatar(w)}<b>${esc(w.name)}</b><small>${stat(w)}</small>`;
+  } else champ.innerHTML = '';
+  champ.hidden = !champ.innerHTML;
+  const iWon = teams ? view.winnerTeam != null && view.winnerTeam === mine()?.team : w?.id === me.id;
+  $('#overOverlay').classList.toggle('won', iWon);
   const ranked = [...players].sort((a, b) =>
     (b.id === view.winner) - (a.id === view.winner) || b.stats.kills - a.stats.kills || a.stats.deaths - b.stats.deaths || b.stats.dmg - a.stats.dmg);
   $('#results').innerHTML = `<tr><th>#</th><th>Player</th><th>K</th><th>D</th><th>Dmg</th><th>Acc</th><th>HS</th></tr>` +
@@ -906,13 +920,14 @@ function renderResults() {
     const top = [...players].sort((a, b) => score(b) - score(a))[0];
     return top && score(top) >= min ? top : null;
   };
+  const AWARD_ICON = { Sharpshooter: 'crosshair', Headhunter: 'skull', 'Long shot': 'target', 'Most damage': 'bolt' };
   const awards = [
     ['Sharpshooter', best((p) => (p.stats.shots >= 5 ? acc(p) : 0)), (p) => `${acc(p)}% accuracy`],
     ['Headhunter', best((p) => p.stats.heads), (p) => `${p.stats.heads} headshots`],
     ['Long shot', best((p) => p.stats.longest), (p) => `${p.stats.longest} m hit`],
     ['Most damage', best((p) => p.stats.dmg), (p) => `${p.stats.dmg} damage`],
   ].filter(([, p]) => p);
-  $('#awards').innerHTML = awards.map(([title, p, fmt]) => `<div class="award"><b>${title}</b><span>${esc(p.name)}</span> <span class="hint">${fmt(p)}</span></div>`).join('');
+  $('#awards').innerHTML = awards.map(([title, p, fmt]) => `<div class="award"><i>${icon(AWARD_ICON[title])}</i><div><b>${title}</b><span>${esc(p.name)}</span> <span class="hint">${fmt(p)}</span></div></div>`).join('');
   $('#againBtn').hidden = !net.isHost;
   $('#waitHost').hidden = net.isHost;
 }

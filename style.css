@@ -636,7 +636,24 @@ body.scoped #scope { display: block; }
 .over-inner { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 12px; margin: auto 0; }
 .kicker { margin: 0; font-size: 12px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); }
 .awards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.award { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; text-align: left; }
+.award { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px; text-align: left; display: flex; gap: 10px; align-items: flex-start; }
+.award > i { flex: none; width: 30px; height: 30px; padding: 6px; border-radius: 6px; background: rgba(255, 159, 10, 0.14); color: var(--accent2); display: flex; }
+.award > i svg { width: 100%; height: 100%; }
+.award > div { min-width: 0; }
+.award > div > .hint { display: block; font-size: 12px; margin: 0; }
+.champ {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 26px 16px 16px; border-radius: 6px;
+  background: radial-gradient(90% 120% at 50% 0%, rgba(255, 214, 10, 0.2), transparent 65%), rgba(18, 20, 26, 0.85);
+  border: 1px solid rgba(255, 214, 10, 0.35);
+}
+.champ .medal { position: absolute; top: -16px; width: 34px; height: 34px; padding: 6px; border-radius: 50%; background: #ffd60a; color: #2a2000; display: flex; box-shadow: 0 0 20px rgba(255, 214, 10, 0.55); }
+.champ .medal svg { width: 100%; height: 100%; }
+.champ > .av { width: 72px; height: 72px; font-size: 26px; }
+.champ .squad { display: flex; gap: 10px; }
+.champ b { font: 700 22px var(--display); }
+.champ small { color: var(--muted); font-size: 13px; }
+#overOverlay.won h2#winnerText { color: #ffd60a; text-shadow: 0 0 28px rgba(255, 214, 10, 0.5); font-size: 44px; letter-spacing: 0.02em; }
 .award b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--accent2); }
 .award span { font-weight: 700; font-size: 14px; }
 .results { width: 100%; border-collapse: collapse; font-size: 13px; }
