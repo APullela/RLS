@@ -812,3 +812,11 @@ body.practice .not-practice { display: none !important; }
 @keyframes droneboom { to { transform: translateY(30px) rotate(25deg) scale(0.6); opacity: 0; } }
 @keyframes blast { 40% { opacity: 1; } to { transform: translate(-50%, -50%) scale(1.4); opacity: 0; } }
 #tapeMarks b.drone { --c: #ff9f0a; border-bottom-color: #ff9f0a; }
+
+/* landscape on a phone: ask for portrait instead of squashing the HUD */
+#rotate { display: none; position: fixed; z-index: 20; }
+#rotate [data-icon] { width: 48px; height: 48px; color: var(--accent); animation: tilt 1.6s ease-in-out infinite; }
+@keyframes tilt { 50% { transform: rotate(-90deg); } }
+@media (orientation: landscape) and (max-height: 520px) {
+  #rotate { display: flex; }
+}

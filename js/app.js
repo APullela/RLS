@@ -1218,6 +1218,7 @@ function onServerMsg(msg) {
         if (aimTesting) $('#atClose').click();
         if (document.body.dataset.screen !== 'game') {
           show('game'); runLockLoop(); renderAmmo();
+          screen.orientation?.lock?.('portrait').catch(() => {}); // only allowed when installed or fullscreen
           if (!localStorage.getItem('camtag-tips')) $('#tips').classList.remove('hidden');
         }
         if (prev === 'lobby' && msg.phase === 'scatter') { vibrate([60, 40, 60]); sfx.beep(); }
