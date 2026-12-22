@@ -473,8 +473,14 @@ body.is-host .host-only { display: flex !important; }
 #tapeMarks b small { position: absolute; top: 9px; left: 50%; transform: translateX(-50%); font: 700 9px var(--mono); color: #fff; white-space: nowrap; }
 .tape-center { position: absolute; left: 50%; top: 13px; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); }
 
+#radarHud {
+  position: absolute; top: calc(80px + var(--safe-t)); right: 10px; width: 104px; height: 104px;
+  border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 18px rgba(255, 69, 58, 0.25), 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+body.scoped #radarHud { display: none; }
 #feed {
-  position: absolute; top: calc(78px + var(--safe-t)); left: 10px; right: 10px;
+  position: absolute; top: calc(78px + var(--safe-t)); left: 10px; right: 124px;
   list-style: none; margin: 0; padding: 0;
   display: flex; flex-direction: column; gap: 4px; align-items: flex-start;
 }
@@ -613,7 +619,7 @@ body.is-host .host-only { display: flex !important; }
 /* camera visor: lens vignette and viewfinder brackets */
 #game { background: radial-gradient(ellipse 85% 70% at 50% 50%, transparent 55%, rgba(0, 0, 0, 0.38)); }
 #visor {
-  position: absolute; left: 8%; right: 8%; top: 22%; bottom: 33%; pointer-events: none;
+  position: absolute; left: 8%; right: 8%; top: 28%; bottom: 33%; pointer-events: none;
   --b: rgba(255, 255, 255, 0.38); --l: 26px; --w: 2px;
   background:
     linear-gradient(var(--b), var(--b)) top left / var(--l) var(--w) no-repeat,

@@ -608,7 +608,7 @@ nadeBtn.addEventListener('contextmenu', (e) => e.preventDefault());
 let nadeWarnTimer = 0;
 let incoming = null;
 function showIncoming(msg) {
-  incoming = { bearing: msg.bearing, until: Date.now() + msg.fuse };
+  incoming = { bearing: msg.bearing, dist: msg.dist, until: Date.now() + msg.fuse };
   $('#nadeWarn').hidden = false;
   $('#nadeDist').textContent = `${msg.dist} m · move!`;
   sfx.alarm(); vibrate([80, 60, 80, 60, 80]);
@@ -756,6 +756,116 @@ const PPD = 3; // pixels per degree
   strip.innerHTML = html;
 })();
 
+/*
+ * Radar: heading-up map of what this phone may know: crates, the zone edge, scan contacts
+ * and incoming grenades. Other players' positions are never sent, so they only show after a scan.
+ */
+const radarCv = $('#radarHud');
+const RADAR_RANGE = 80;              // metres from the centre to the rim
+const FOV = (26 * Math.PI) / 180;    // half the camera's view, roughly
+let radarPx = 0;
+let lastRadar = 0;
+function drawRadar(now, h, zoneInfo) {
+  if (now - lastRadar < 60) return;
+  lastRadar = now;
+  const css = radarCv.clientWidth;
+  if (!css) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (radarPx !== Math.round(css * dpr)) { radarPx = Math.round(css * dpr); radarCv.width = radarCv.height = radarPx; }
+  const g = radarCv.getContext('2d');
+  const R = radarPx / 2;
+  const rim = R - 2 * dpr;
+  const scale = (rim - 4 * dpr) / RADAR_RANGE;
+  const rot = h ?? 0;
+  // world bearing and distance -> radar x, y (heading up); far things sit on the rim
+  const xy = (b, d, clamp = true) => {
+    const a = ((b - rot) * Math.PI) / 180;
+    const r = clamp ? Math.min(d * scale, rim - 5 * dpr) : d * scale;
+    return [Math.sin(a) * r, -Math.cos(a) * r];
+  };
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, radarPx, radarPx);
+  g.translate(R, R);
+
+  g.beginPath(); g.arc(0, 0, rim, 0, Math.PI * 2);
+  g.fillStyle = 'rgba(6, 8, 12, 0.62)'; g.fill();
+  g.save();
+  g.clip();
+  g.lineWidth = dpr;
+  g.strokeStyle = 'rgba(255, 69, 58, 0.22)';
+  for (const m of [20, 40, 60]) { g.beginPath(); g.arc(0, 0, m * scale, 0, Math.PI * 2); g.stroke(); }
+  g.beginPath(); g.moveTo(-rim, 0); g.lineTo(rim, 0); g.moveTo(0, -rim); g.lineTo(0, rim); g.stroke();
+
+  // sweep, as on the home screen
+  const sw = ((now / 2600) % 1) * Math.PI * 2 - Math.PI / 2;
+  for (let i = 0; i < 10; i++) {
+    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, rim, sw - (i + 1) * 0.06, sw - i * 0.06); g.closePath();
+    g.fillStyle = `rgba(255, 69, 58, ${0.16 * (1 - i / 10)})`; g.fill();
+  }
+  // what the camera sees
+  if (h != null) {
+    g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, rim, -Math.PI / 2 - FOV, -Math.PI / 2 + FOV); g.closePath();
+    g.fillStyle = 'rgba(255, 255, 255, 0.08)'; g.fill();
+  }
+
+  const pos = sensors.pos;
+  const fresh = pos && now - pos.t < 12000;
+  if (fresh && zoneInfo) {
+    const [zx, zy] = xy(zoneInfo.b, zoneInfo.d, false);
+    const zr = zoneInfo.r * scale;
+    g.beginPath(); g.rect(-R, -R, radarPx, radarPx); g.arc(zx, zy, zr, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(90, 200, 250, 0.14)'; g.fill('evenodd');
+    g.beginPath(); g.arc(zx, zy, zr, 0, Math.PI * 2);
+    g.lineWidth = 2 * dpr; g.strokeStyle = 'rgba(90, 200, 250, 0.9)'; g.stroke();
+  }
+  if (fresh && view.phase === 'playing') {
+    for (const d of view.drops || []) {
+      const [x, y] = xy(bearing(pos, d), distance(pos, d));
+      const s = 7 * dpr;
+      g.fillStyle = '#30d158'; g.strokeStyle = 'rgba(0, 0, 0, 0.6)'; g.lineWidth = dpr;
+      g.fillRect(x - s / 2, y - s / 2, s, s); g.strokeRect(x - s / 2, y - s / 2, s, s);
+    }
+  }
+  if (scanData && scanData.until > hostNow()) {
+    const pulse = 0.6 + 0.4 * Math.sin(now / 160);
+    for (const t of scanData.targets) {
+      const [x, y] = xy(t.bearing, t.dist);
+      g.beginPath(); g.arc(x, y, 7 * dpr * pulse, 0, Math.PI * 2);
+      g.fillStyle = 'rgba(255, 69, 58, 0.3)'; g.fill();
+      g.beginPath(); g.arc(x, y, 3.5 * dpr, 0, Math.PI * 2);
+      g.fillStyle = COLORS[t.color]?.hex || '#ff453a'; g.fill();
+      g.lineWidth = dpr; g.strokeStyle = '#000'; g.stroke();
+    }
+  }
+  if (incoming && incoming.until > now) {
+    const [x, y] = xy(incoming.bearing, incoming.dist ?? 10);
+    g.beginPath(); g.arc(x, y, Math.max(6 * dpr, GRENADE.radius * scale), 0, Math.PI * 2);
+    g.fillStyle = `rgba(255, 214, 10, ${0.25 + 0.2 * Math.sin(now / 90)})`; g.fill();
+    g.lineWidth = 1.5 * dpr; g.strokeStyle = '#ffd60a'; g.stroke();
+  }
+  g.restore();
+
+  g.beginPath(); g.arc(0, 0, rim, 0, Math.PI * 2);
+  g.lineWidth = 1.5 * dpr; g.strokeStyle = 'rgba(255, 69, 58, 0.7)'; g.stroke();
+  // north on the rim
+  const [nx, ny] = xy(0, RADAR_RANGE * 2);
+  g.font = `700 ${9 * dpr}px "Chakra Petch", system-ui, sans-serif`;
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = '#ff453a';
+  g.fillText('N', nx * 0.97, ny * 0.97);
+  // you
+  g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = dpr;
+  g.beginPath();
+  if (h != null) { g.moveTo(0, -6 * dpr); g.lineTo(4.5 * dpr, 5 * dpr); g.lineTo(0, 2.5 * dpr); g.lineTo(-4.5 * dpr, 5 * dpr); g.closePath(); }
+  else g.arc(0, 0, 3.5 * dpr, 0, Math.PI * 2);
+  g.fill(); g.stroke();
+  if (!fresh) {
+    g.fillStyle = '#ffd60a';
+    g.font = `700 ${8 * dpr}px ui-monospace, Menlo, monospace`;
+    g.fillText('NO GPS', 0, R * 0.5);
+  }
+}
+
 let scanData = null;
 let lastBeat = 0;
 let lastCountdown = null;
@@ -794,6 +904,7 @@ function hudFrame() {
     if (view.phase === 'playing' || view.phase === 'scatter') place(b, 'zone', 'zone');
   }
   $('#tapeMarks').innerHTML = marks;
+  drawRadar(now, h, zoneInfo);
 
   $('#headingText').textContent = compassLabel(h);
   const stale = !sensors.pos || now - sensors.pos.t > 12000;
