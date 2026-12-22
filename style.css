@@ -620,6 +620,12 @@ body.scoped #pingBtn { display: none; }
 }
 .medal [data-icon] { width: 16px; height: 16px; color: var(--accent2); display: inline-flex; }
 .medal small { font: 600 11px var(--mono); letter-spacing: 0; color: var(--accent2); text-transform: none; margin-left: 2px; }
+@media (max-height: 720px) { /* short phones: no room under the crosshair, so beside it on the right */
+  #medals, #zoneMsg:not([hidden]) ~ #medals { left: auto; right: 8px; top: calc(50% - 36px); align-items: flex-end; }
+  .medal { font-size: 11px; letter-spacing: 0.06em; padding: 3px 8px 3px 6px; }
+  .medal small { display: none; }
+  .medal [data-icon] { width: 13px; height: 13px; }
+}
 @keyframes medalIn { from { opacity: 0; transform: scale(1.5); } }
 @keyframes medalOut { to { opacity: 0; transform: translateY(-8px); } }
 #tapeMarks b.wanted { --c: #ff453a; border-bottom-color: #ff453a; }
