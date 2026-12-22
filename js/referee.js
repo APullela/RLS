@@ -1,0 +1,384 @@
+// The host's referee: owns the authoritative game state and decides every shot.
+// No DOM and no network: it talks through send/broadcast, so Node tests can drive it.
+
+import {
+  COLORS, MAX_PLAYERS, WEAPONS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, HEAL_HP,
+  RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS,
+  resolveShot, damageAt, distance, bearing, zoneRadius,
+} from './rules.js';
+
+const TIMEOUT_MS = 15000;   // a silent player is treated as gone
+const MAX_SPEED = 15;       // m/s; faster GPS jumps are ignored as spoofing or glitches
+const LAG_MS = 250;         // allowance for network delay on reloads and fire rate
+
+const SETTINGS = {
+  mode: Object.keys(MODES),
+  hp: [100, 150, 200],
+  minutes: [5, 10, 15],
+  zone: [100, 200, 400],
+  scatter: [10, 20, 30],
+};
+
+const STREAKS = { 2: 'Double kill', 3: 'Triple kill: scan unlocked', 4: 'Rampage', 5: 'Unstoppable' };
+
+export class Referee {
+  constructor({ hostId, send, broadcast, now = () => Date.now() }) {
+    this.hostId = hostId;
+    this.send = send;
+    this.broadcast = broadcast;
+    this.now = now;
+    this.players = new Map();
+    this.settings = { mode: 'elim', hp: 100, minutes: 10, zone: 200, scatter: 20 };
+    this.phase = 'lobby';      // lobby -> scatter -> playing -> over
+    this.phaseEnds = 0;        // scatter end
+    this.endsAt = 0;           // time limit (dm, br)
+    this.zone = null;
+    this.winner = null;
+    this.lastZoneTick = 0;
+    this.dirty = false;
+  }
+
+  /* ---------- helpers ---------- */
+
+  list() { return [...this.players.values()]; }
+  weapon(p) { return WEAPONS[p.weapon] || WEAPONS[DEFAULT_WEAPON]; }
+  feed(text) { this.broadcast({ t: 'feed', text }); }
+  announce(id, text, kind = 'info') { this.send(id, { t: 'announce', text, kind }); }
+
+  freshLife(p) {
+    p.hp = this.settings.hp;
+    p.alive = true;
+    p.ammo = this.weapon(p).mag;
+    p.reloadUntil = 0;
+    p.medkits = MEDKITS;
+    p.healUntil = 0;
+    p.respawnAt = 0;
+    p.streak = 0;
+  }
+
+  resetStats(p) {
+    p.stats = { shots: 0, hits: 0, heads: 0, dmg: 0, kills: 0, deaths: 0, longest: 0 };
+    p.uavUntil = 0;
+    p.protectedUntil = 0;
+  }
+
+  publicState() {
+    return {
+      t: 'state',
+      phase: this.phase,
+      settings: this.settings,
+      phaseEnds: this.phaseEnds,
+      endsAt: this.endsAt,
+      zone: this.zone,
+      winner: this.winner,
+      serverNow: this.now(),
+      // No positions: nobody's phone learns where the others are.
+      players: this.list().map((p) => ({
+        id: p.id, name: p.name, color: p.color, weapon: p.weapon,
+        hp: p.hp, alive: p.alive, connected: p.connected, ready: p.ready,
+        respawnAt: p.respawnAt, protectedUntil: p.protectedUntil, healing: p.healUntil > 0,
+        stats: p.stats, host: p.id === this.hostId,
+      })),
+    };
+  }
+
+  push() { this.dirty = false; this.broadcast(this.publicState()); }
+
+  /** Private details only the player needs: ammo, medkits, reload and heal timers. */
+  sendKit(p) {
+    this.send(p.id, {
+      t: 'kit', ammo: p.ammo, mag: this.weapon(p).mag, reloadUntil: p.reloadUntil,
+      medkits: p.medkits, healUntil: p.healUntil, serverNow: this.now(),
+    });
+  }
+
+  /* ---------- messages ---------- */
+
+  handle(from, msg) {
+    if (!msg || typeof msg !== 'object') return;
+    const now = this.now();
+    const p = this.players.get(from);
+    if (p) p.lastSeen = now;
+    const isHost = from === this.hostId;
+
+    switch (msg.t) {
+      case 'join': return this.join(from, msg, now);
+      case 'bye': if (p && !isHost) this.drop(from, 'left'); return;
+      case 'ping': return;
+      case 'pos': if (p) this.position(p, msg, now); return;
+
+      case 'color': {
+        const c = msg.color;
+        if (!p || this.phase !== 'lobby' || !Number.isInteger(c) || c < 0 || c >= COLORS.length) return;
+        if (this.list().some((q) => q.color === c && q.id !== from)) return;
+        p.color = c; this.push();
+        return;
+      }
+      case 'weapon':
+        if (!p || this.phase !== 'lobby' || !WEAPONS[msg.weapon]) return;
+        p.weapon = msg.weapon;
+        p.ammo = this.weapon(p).mag;
+        this.push(); this.sendKit(p);
+        return;
+      case 'ready':
+        if (!p) return;
+        p.ready = !!msg.ok; this.push();
+        return;
+      case 'settings': {
+        if (!isHost || this.phase !== 'lobby') return;
+        for (const [k, allowed] of Object.entries(SETTINGS)) {
+          if (k in msg && allowed.includes(msg[k])) this.settings[k] = msg[k];
+        }
+        this.list().forEach((q) => { q.hp = this.settings.hp; });
+        this.push();
+        return;
+      }
+      case 'start': return isHost && this.start(now);
+      case 'again':
+        if (!isHost || this.phase !== 'over') return;
+        this.phase = 'lobby';
+        this.winner = null; this.zone = null; this.endsAt = 0;
+        this.list().forEach((q) => { this.freshLife(q); this.resetStats(q); this.sendKit(q); });
+        this.push();
+        return;
+      case 'reload': if (p) this.reload(p, now); return;
+      case 'heal': if (p) this.heal(p, now); return;
+      case 'shot': if (p) this.shot(p, msg, now); return;
+    }
+  }
+
+  join(from, msg, now) {
+    if (this.players.has(from)) return;
+    if (this.phase !== 'lobby') { this.send(from, { t: 'reject', text: 'That game has already started.' }); return 'kick'; }
+    if (this.players.size >= MAX_PLAYERS) { this.send(from, { t: 'reject', text: `That game is full (${MAX_PLAYERS} players).` }); return 'kick'; }
+    const used = new Set(this.list().map((q) => q.color));
+    const color = COLORS.findIndex((_, i) => !used.has(i));
+    const name = String(msg.name || 'Player').replace(/\s+/g, ' ').trim().slice(0, 16) || 'Player';
+    const weapon = WEAPONS[msg.weapon] ? msg.weapon : DEFAULT_WEAPON;
+    const p = { id: from, name, color, weapon, connected: true, ready: false, lastSeen: now, lastShot: 0, pos: null };
+    this.freshLife(p); this.resetStats(p);
+    this.players.set(from, p);
+    if (from !== this.hostId) this.feed(`${name} joined`);
+    this.push(); this.sendKit(p);
+    return 'ok';
+  }
+
+  position(p, msg, now) {
+    const { lat, lon, acc } = msg;
+    if (![lat, lon, acc].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
+    const next = { lat, lon, acc: Math.max(acc, 3), t: now };
+    if (p.pos) {
+      const dt = Math.max((now - p.pos.t) / 1000, 0.5);
+      const jump = distance(p.pos, next) - (p.pos.acc + next.acc);
+      if (jump / dt > MAX_SPEED) return; // impossible movement: ignore
+    }
+    p.pos = next;
+  }
+
+  start(now) {
+    if (this.phase !== 'lobby') return;
+    const ps = this.list();
+    if (ps.length < 2 || ps.some((q) => !q.ready)) return;
+    ps.forEach((q) => { this.freshLife(q); this.resetStats(q); this.sendKit(q); });
+    this.winner = null;
+    this.phase = 'scatter';
+    this.phaseEnds = now + this.settings.scatter * 1000;
+    this.endsAt = this.settings.mode === 'elim' ? 0 : this.phaseEnds + this.settings.minutes * 60000;
+    this.zone = null;
+    if (this.settings.mode === 'br') {
+      // Centre on where the players are, not on any one of them.
+      const located = ps.filter((q) => q.pos);
+      if (located.length) {
+        const lat = located.reduce((a, q) => a + q.pos.lat, 0) / located.length;
+        const lon = located.reduce((a, q) => a + q.pos.lon, 0) / located.length;
+        const r0 = this.settings.zone;
+        this.zone = { lat, lon, r0, r1: Math.max(15, r0 * 0.15), t0: this.phaseEnds + 60000, t1: this.endsAt };
+      }
+    }
+    this.push();
+  }
+
+  reload(p, now) {
+    this.settle(p, now);
+    const w = this.weapon(p);
+    if (!p.alive || p.reloadUntil || p.ammo >= w.mag) return;
+    p.reloadUntil = now + w.reloadMs - LAG_MS;
+    this.sendKit(p);
+  }
+
+  heal(p, now) {
+    this.settle(p, now);
+    if (!p.alive || p.healUntil || p.medkits <= 0 || p.hp >= this.settings.hp) return;
+    if (this.phase !== 'playing' && this.phase !== 'scatter') return;
+    p.medkits--;
+    p.healUntil = now + HEAL_MS;
+    this.sendKit(p); this.push();
+  }
+
+  /** Finish reloads and heals whose time has come. */
+  settle(p, now) {
+    if (p.reloadUntil && now >= p.reloadUntil) { p.reloadUntil = 0; p.ammo = this.weapon(p).mag; this.sendKit(p); }
+    if (p.healUntil && now >= p.healUntil) {
+      p.healUntil = 0;
+      p.hp = Math.min(this.settings.hp, p.hp + HEAL_HP);
+      this.sendKit(p); this.dirty = true;
+    }
+  }
+
+  shot(shooter, msg, now) {
+    if (!shooter.alive) return;
+    const reply = (o) => this.send(shooter.id, { t: 'shot', ...o });
+    if (this.phase === 'scatter') return reply({ hit: false, reason: 'Shooting is locked: spread out!' });
+    if (this.phase !== 'playing') return;
+    this.settle(shooter, now);
+    const w = this.weapon(shooter);
+    if (shooter.healUntil) return reply({ hit: false, reason: 'Healing…' });
+    if (shooter.reloadUntil) return reply({ hit: false, reason: 'Reloading…', quiet: true });
+    if (shooter.ammo <= 0) { this.sendKit(shooter); return reply({ hit: false, reason: 'Empty: reload!', quiet: true }); }
+    if (now - shooter.lastShot < w.fireMs * 0.6) return; // faster than the weapon fires (40% allowance for lag)
+    shooter.lastShot = now;
+    shooter.ammo--;
+    shooter.stats.shots++;
+    shooter.protectedUntil = 0; // shooting ends spawn protection
+
+    const r = resolveShot({
+      shooter,
+      heading: msg.heading,
+      person: msg.person === true,
+      hue: Number.isFinite(msg.hue) ? msg.hue : null,
+      players: this.list(),
+      now,
+      spread: w.spread,
+    });
+    if (!r.hit) { reply({ hit: false, reason: r.reason, ammo: shooter.ammo }); return; }
+
+    const target = r.target;
+    if (now < target.protectedUntil) { reply({ hit: false, reason: `${target.name} just respawned (protected)`, ammo: shooter.ammo }); return; }
+    const head = msg.head === true;
+    const dmg = Math.min(target.hp, damageAt(w, r.dist, head));
+    target.hp -= dmg;
+    if (target.healUntil) { target.healUntil = 0; this.sendKit(target); } // damage cancels healing
+    shooter.stats.hits++;
+    if (head) shooter.stats.heads++;
+    shooter.stats.dmg += dmg;
+    shooter.stats.longest = Math.max(shooter.stats.longest, Math.round(r.dist));
+
+    const killed = target.hp <= 0;
+    reply({ hit: true, target: target.name, dmg, head, killed, dist: Math.round(r.dist), ammo: shooter.ammo });
+    const from = target.pos && shooter.pos ? bearing(target.pos, shooter.pos) : null;
+    this.send(target.id, { t: 'hurt', by: shooter.name, dmg, hp: target.hp, head, from });
+    if (killed) this.kill(target, shooter, w, head, now);
+    this.checkEnd(now);
+    this.push();
+  }
+
+  kill(target, killer, w, head, now) {
+    target.alive = false;
+    target.stats.deaths++;
+    target.streak = 0;
+    target.healUntil = 0;
+    if (killer) {
+      killer.stats.kills++;
+      killer.streak = (killer.streak || 0) + 1;
+      const s = STREAKS[Math.min(killer.streak, 5)];
+      if (killer.streak >= 2 && s) this.announce(killer.id, s, 'streak');
+      if (killer.streak === 3) killer.uavUntil = now + UAV_MS;
+      this.feed(`${killer.name} ${head ? '⊕' : '→'} ${target.name} (${w.name})`);
+    }
+    if (this.settings.mode === 'dm') target.respawnAt = now + RESPAWN_MS;
+  }
+
+  drop(id, why) {
+    const p = this.players.get(id);
+    if (!p) return;
+    if (this.phase === 'lobby') this.players.delete(id);
+    else { p.connected = false; p.alive = false; p.respawnAt = 0; }
+    this.feed(`${p.name} ${why}`);
+    this.checkEnd(this.now());
+    this.push();
+  }
+
+  checkEnd(now) {
+    if (this.phase !== 'playing' && this.phase !== 'scatter') return;
+    const connected = this.list().filter((p) => p.connected);
+    let over = false;
+    if (this.settings.mode === 'dm') {
+      over = now >= this.endsAt || connected.length <= 1;
+      if (over) {
+        const ranked = [...connected].sort((a, b) => b.stats.kills - a.stats.kills || a.stats.deaths - b.stats.deaths || b.stats.dmg - a.stats.dmg);
+        const tie = ranked[1] && ranked[1].stats.kills === ranked[0].stats.kills && ranked[1].stats.deaths === ranked[0].stats.deaths && ranked[1].stats.dmg === ranked[0].stats.dmg;
+        this.winner = tie ? null : ranked[0]?.id ?? null;
+      }
+    } else {
+      const alive = connected.filter((p) => p.alive);
+      if (alive.length <= 1) { over = true; this.winner = alive[0]?.id ?? null; }
+      else if (this.endsAt && now >= this.endsAt) {
+        over = true; // time's up in battle royale: most HP wins
+        const ranked = [...alive].sort((a, b) => b.hp - a.hp);
+        this.winner = ranked[0].hp > ranked[1].hp ? ranked[0].id : null;
+      }
+    }
+    if (over) { this.phase = 'over'; this.dirty = true; }
+  }
+
+  /* ---------- clock ---------- */
+
+  tick() {
+    const now = this.now();
+    for (const p of this.list()) {
+      if (p.id !== this.hostId && p.connected && now - p.lastSeen > TIMEOUT_MS) this.drop(p.id, 'lost connection');
+      this.settle(p, now);
+    }
+
+    if (this.phase === 'scatter' && now >= this.phaseEnds) {
+      this.phase = 'playing';
+      this.broadcast({ t: 'announce', text: 'Fight!', kind: 'big' });
+      this.dirty = true;
+    }
+
+    if (this.phase === 'playing') {
+      for (const p of this.list()) {
+        if (this.settings.mode === 'dm' && !p.alive && p.connected && p.respawnAt && now >= p.respawnAt) {
+          this.freshLife(p);
+          p.protectedUntil = now + PROTECT_MS;
+          this.sendKit(p);
+          this.announce(p.id, 'Back in! Protected for 5 s', 'big');
+          this.dirty = true;
+        }
+      }
+      if (this.zone && now - this.lastZoneTick >= 1000) {
+        this.lastZoneTick = now;
+        const r = zoneRadius(this.zone, now);
+        for (const p of this.list()) {
+          if (!p.alive || !p.pos || now - p.pos.t > STALE_MS) continue;
+          const d = distance(p.pos, this.zone);
+          if (d > r) {
+            const dmg = Math.min(p.hp, ZONE_DPS);
+            p.hp -= dmg;
+            this.send(p.id, { t: 'hurt', by: 'the zone', dmg, hp: p.hp, zone: true });
+            if (p.hp <= 0) { this.kill(p, null, null, false, now); this.feed(`${p.name} was caught by the zone`); }
+            this.dirty = true;
+          }
+        }
+      }
+      for (const p of this.list()) {
+        if (p.alive && p.uavUntil > now && p.pos) this.scan(p, now);
+      }
+      this.checkEnd(now);
+    }
+
+    if (this.dirty) this.push();
+  }
+
+  /** Earned scan: directions and distances to the nearest enemies. */
+  scan(p, now) {
+    const targets = this.list()
+      .filter((q) => q.id !== p.id && q.alive && q.connected && q.pos && now - q.pos.t <= STALE_MS)
+      .map((q) => ({ color: q.color, bearing: Math.round(bearing(p.pos, q.pos)), dist: Math.round(distance(p.pos, q.pos)) }))
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, 3);
+    this.send(p.id, { t: 'scan', targets, until: p.uavUntil });
+  }
+}
+
+export { TIMEOUT_MS, SETTINGS };

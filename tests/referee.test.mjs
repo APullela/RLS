@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict';
+import { Referee } from '../js/referee.js';
+import { WEAPONS, damageAt, zoneRadius, HEAL_MS, HEAL_HP, RESPAWN_MS } from '../js/rules.js';
+
+// ~1e-4 deg lat = 11.1 m
+const at = (dLatM, dLonM = 0) => ({ lat: 40 + dLatM / 111111, lon: -74 + dLonM / (111111 * Math.cos(40 * Math.PI / 180)), acc: 4 });
+
+function setup({ mode = 'elim', weapons = {}, players = ['H', 'A'] } = {}) {
+  let t = 1_000_000;
+  const inbox = new Map();
+  const ref = new Referee({
+    hostId: 'H',
+    now: () => t,
+    send: (id, m) => { if (!inbox.has(id)) inbox.set(id, []); inbox.get(id).push(m); },
+    broadcast: (m) => { for (const id of ref.players.keys()) { if (!inbox.has(id)) inbox.set(id, []); inbox.get(id).push(m); } },
+  });
+  const spots = { H: at(0), A: at(30), B: at(0, 30), C: at(-30) };
+  for (const id of players) {
+    ref.handle(id, { t: 'join', name: id, weapon: weapons[id] });
+    ref.handle(id, { t: 'ready', ok: true });
+    ref.handle(id, { t: 'pos', ...spots[id] });
+  }
+  const api = {
+    ref, inbox,
+    advance(ms) { t += ms; for (const id of ref.players.keys()) { const p = ref.players.get(id); if (p.pos) ref.handle(id, { t: 'pos', lat: p.pos.lat, lon: p.pos.lon, acc: 4 }); } ref.tick(); },
+    last(id, type) { return (inbox.get(id) || []).filter((m) => m.t === type).at(-1); },
+    p: (id) => ref.players.get(id),
+    get now() { return t; },
+  };
+  if (mode !== 'elim') ref.handle('H', { t: 'settings', mode });
+  return api;
+}
+
+const north = { heading: 0, person: true, hue: null };
+
+// Lobby rules
+{
+  const g = setup();
+  assert.equal(g.ref.players.size, 2);
+  g.ref.handle('A', { t: 'settings', hp: 200 });
+  assert.equal(g.ref.settings.hp, 100, 'only the host changes settings');
+  g.ref.handle('H', { t: 'settings', hp: 999 });
+  assert.equal(g.ref.settings.hp, 100, 'invalid values ignored');
+  g.ref.handle('A', { t: 'weapon', weapon: 'sniper' });
+  assert.equal(g.p('A').weapon, 'sniper');
+  g.ref.handle('A', { t: 'weapon', weapon: 'bazooka' });
+  assert.equal(g.p('A').weapon, 'sniper');
+  assert.equal(g.ref.handle('Z', { t: 'join', name: 'Z' }), 'ok');
+  g.ref.handle('H', { t: 'start' });
+  assert.equal(g.ref.phase, 'lobby', 'cannot start while someone is not ready');
+}
+
+// Scatter, then fight; ammo, fire rate, reload
+{
+  const g = setup();
+  g.ref.handle('H', { t: 'start' });
+  assert.equal(g.ref.phase, 'scatter');
+  g.ref.handle('H', { t: 'shot', ...north });
+  assert.match(g.last('H', 'shot').reason, /locked/);
+  g.advance(20000);
+  assert.equal(g.ref.phase, 'playing');
+
+  const rifle = WEAPONS.rifle;
+  g.ref.handle('H', { t: 'shot', ...north });
+  assert.equal(g.last('H', 'shot').hit, true);
+  assert.equal(g.p('A').hp, 100 - damageAt(rifle, 30));
+  const hp1 = g.p('A').hp;
+  g.ref.handle('H', { t: 'shot', ...north }); // too soon: ignored
+  assert.equal(g.p('A').hp, hp1);
+  assert.equal(g.p('H').ammo, rifle.mag - 1);
+
+  // empty the magazine
+  for (let i = 0; i < rifle.mag + 3; i++) { g.advance(rifle.fireMs); g.ref.handle('H', { t: 'shot', heading: 180, person: true, hue: null }); }
+  assert.equal(g.p('H').ammo, 0);
+  assert.match(g.last('H', 'shot').reason, /Empty/);
+  g.ref.handle('H', { t: 'reload' });
+  g.advance(500);
+  g.ref.handle('H', { t: 'shot', ...north });
+  assert.match(g.last('H', 'shot').reason, /Reloading/);
+  g.advance(rifle.reloadMs);
+  assert.equal(g.p('H').ammo, rifle.mag, 'reload refills');
+}
+
+// Headshots and falloff
+{
+  assert.ok(damageAt(WEAPONS.shotgun, 5) > damageAt(WEAPONS.shotgun, 25));
+  assert.equal(damageAt(WEAPONS.sniper, 50, true), 140);
+  assert.equal(damageAt(WEAPONS.rifle, 500), WEAPONS.rifle.minDmg);
+  const g = setup({ weapons: { H: 'sniper' } });
+  g.ref.handle('H', { t: 'start' }); g.advance(20000);
+  g.ref.handle('H', { t: 'shot', ...north, head: true });
+  const r = g.last('H', 'shot');
+  assert.equal(r.killed, true, 'sniper headshot one-shots');
+  assert.equal(g.ref.phase, 'over');
+  assert.equal(g.ref.winner, 'H');
+  const hurt = g.last('A', 'hurt');
+  assert.ok(Math.abs(hurt.from - 180) < 1, 'victim learns the shot came from the south');
+}
+
+// Medkits: heal, and damage cancels healing
+{
+  const g = setup();
+  g.ref.handle('H', { t: 'start' }); g.advance(20000);
+  g.ref.handle('H', { t: 'shot', ...north });
+  const after = g.p('A').hp;
+  g.ref.handle('A', { t: 'heal' });
+  assert.equal(g.p('A').medkits, 1);
+  g.ref.handle('A', { t: 'shot', heading: 180, person: true, hue: null });
+  assert.match(g.last('A', 'shot').reason, /Healing/);
+  g.advance(HEAL_MS);
+  assert.equal(g.p('A').hp, Math.min(100, after + HEAL_HP));
+
+  g.advance(1000);
+  g.ref.handle('H', { t: 'shot', ...north });
+  g.ref.handle('A', { t: 'heal' });
+  g.advance(500);
+  g.ref.handle('H', { t: 'shot', ...north });
+  assert.equal(g.p('A').healUntil, 0, 'hit while healing cancels it');
+  assert.equal(g.p('A').medkits, 0);
+}
+
+// Deathmatch: respawn with protection, kill streak scan, time limit winner
+{
+  const g = setup({ mode: 'dm', weapons: { H: 'sniper' }, players: ['H', 'A', 'B'] });
+  g.ref.handle('H', { t: 'start' }); g.advance(20000);
+  g.ref.handle('H', { t: 'shot', ...north, head: true });
+  assert.equal(g.p('A').alive, false);
+  assert.equal(g.ref.phase, 'playing', 'deathmatch keeps going');
+  g.advance(RESPAWN_MS);
+  assert.equal(g.p('A').alive, true);
+  assert.equal(g.p('A').hp, 100);
+  g.advance(WEAPONS.sniper.fireMs);
+  g.ref.handle('H', { t: 'shot', ...north, head: true });
+  assert.match(g.last('H', 'shot').reason, /protected/);
+  g.advance(6000);
+  g.ref.handle('H', { t: 'shot', ...north, head: true });
+  assert.equal(g.last('H', 'shot').killed, true);
+  assert.equal(g.last('H', 'announce').text, 'Double kill');
+  g.advance(WEAPONS.sniper.fireMs);
+  g.ref.handle('H', { t: 'shot', heading: 90, person: true, hue: null, head: true });
+  assert.equal(g.last('H', 'shot').killed, true);
+  assert.match(g.last('H', 'announce').text, /Triple/);
+  g.advance(1000);
+  assert.equal(g.last('H', 'scan').targets.length, 0, 'everyone else is down');
+  g.advance(RESPAWN_MS);
+  const scan = g.last('H', 'scan');
+  assert.ok(scan.targets.length === 2 && scan.targets[0].dist > 20, 'scan shows respawned enemies');
+  g.advance(10 * 60000);
+  assert.equal(g.ref.phase, 'over');
+  assert.equal(g.ref.winner, 'H');
+}
+
+// Battle royale: zone shrinks and hurts players outside it
+{
+  const z = { r0: 200, r1: 30, t0: 0, t1: 1000 };
+  assert.equal(zoneRadius(z, -5), 200);
+  assert.equal(zoneRadius(z, 500), 115);
+  assert.equal(zoneRadius(z, 2000), 30);
+  const g = setup({ mode: 'br' });
+  g.ref.handle('H', { t: 'settings', zone: 100 });
+  g.ref.handle('H', { t: 'start' });
+  assert.ok(g.ref.zone, 'zone placed');
+  g.advance(20000);
+  // A walks 300 m north (slowly, so it isn't rejected as a GPS jump)
+  for (let i = 1; i <= 30; i++) { g.ref.handle('A', { t: 'pos', ...at(30 + i * 10) }); g.advance(1000); }
+  assert.ok(g.p('A').hp < 100, 'outside the zone loses HP');
+  assert.equal(g.p('H').hp, 100, 'inside the zone is safe');
+  assert.equal(g.last('A', 'hurt').zone, true);
+}
+
+// Disconnects end an elimination game; GPS teleport is ignored
+{
+  const g = setup();
+  g.ref.handle('H', { t: 'start' }); g.advance(20000);
+  const before = g.p('A').pos;
+  g.ref.handle('A', { t: 'pos', ...at(5000) });
+  assert.equal(g.p('A').pos.lat, before.lat, 'teleport ignored');
+  g.ref.handle('A', { t: 'bye' });
+  assert.equal(g.ref.phase, 'over');
+  assert.equal(g.ref.winner, 'H');
+  g.ref.handle('H', { t: 'again' });
+  assert.equal(g.ref.phase, 'lobby');
+}
+
+console.log('all referee tests passed');

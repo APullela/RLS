@@ -1,23 +1,34 @@
-import { COLORS, MAX_PLAYERS, COOLDOWN_MS, resolveShot, distance } from './rules.js';
+import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, distance, bearing, zoneRadius } from './rules.js';
+import { Referee, SETTINGS, TIMEOUT_MS } from './referee.js';
 import { sensors, compassLabel } from './sensors.js';
 import { analyzeFrame } from './vision.js';
 import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint } from './permissions.js';
 import { Net, cleanCode } from './net.js';
-import { sfx, unlockAudio } from './sound.js';
+import { sfx, unlockAudio, audio, setSound } from './sound.js';
 
 const $ = (s) => document.querySelector(s);
 const video = $('#cam');
-const DAMAGE = 10;
-const TIMEOUT_MS = 15000;  // a silent player is treated as gone (players ping every 5 s)
-const MAX_SPEED = 15;      // m/s; faster GPS jumps are ignored as spoofing or glitches
 
-const me = { id: null, name: '', ready: false, lastFire: 0, wasAlive: true };
+const savedWeapon = localStorage.getItem('camtag-weapon');
+const me = {
+  id: null, name: '', ready: false, wasAlive: true,
+  weapon: WEAPONS[savedWeapon] ? savedWeapon : DEFAULT_WEAPON,
+};
 let net = null;
-let view = null;            // latest state from the host
-let game = null;            // host only: the authoritative game
+let view = null;            // latest public state from the host
+let ref = null;             // host only: the referee
 let lastHostMsg = 0;        // players only: when the host was last heard from
+let clockOffset = 0;        // host clock minus ours
+const kit = { ammo: WEAPONS[me.weapon].mag, mag: WEAPONS[me.weapon].mag, reloadUntil: 0, reloadMs: 0, medkits: MEDKITS, healUntil: 0 };
 
-/* ---------- screens ---------- */
+const hostNow = () => Date.now() + clockOffset;
+const toLocal = (t) => (t ? t - clockOffset : 0);
+const mine = () => view?.players.find((p) => p.id === me.id);
+const myWeaponId = () => mine()?.weapon || me.weapon;
+const myWeapon = () => WEAPONS[myWeaponId()];
+const vibrate = (p) => navigator.vibrate?.(p);
+
+/* ================= screens ================= */
 
 function show(id) {
   document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
@@ -29,15 +40,19 @@ function setMsg(el, text, bad = false) {
   el.classList.toggle('bad', !!bad);
 }
 
-/* ---------- home ---------- */
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ================= home ================= */
 
 $('#name').value = localStorage.getItem('camtag-name') || '';
 const urlCode = cleanCode(new URLSearchParams(location.search).get('code'));
 if (urlCode) $('#codeIn').value = urlCode;
+$('#soundToggle').checked = audio.on;
+$('#soundToggle').addEventListener('change', (e) => { setSound(e.target.checked); unlockAudio(); sfx.beep(); });
 
-if (!window.isSecureContext) {
-  setMsg($('#homeMsg'), 'Open this page over https:// or the camera and GPS will not work.', true);
-}
+if (!window.isSecureContext) setMsg($('#homeMsg'), 'Open this page over https:// or the camera and GPS will not work.', true);
 if (inAppBrowser()) {
   $('#inAppWarn').hidden = false;
   $('#inAppHow').textContent = openInBrowserHint();
@@ -45,7 +60,7 @@ if (inAppBrowser()) {
 
 function readName() {
   const n = $('#name').value.trim().slice(0, 16);
-  if (!n) { setMsg($('#homeMsg'), 'Enter your name first.', true); $('#name').focus(); return null; }
+  if (!n) { setMsg($('#homeMsg'), 'Enter a callsign first.', true); $('#name').focus(); return null; }
   localStorage.setItem('camtag-name', n);
   return n;
 }
@@ -58,18 +73,22 @@ function libsMissing() {
   return false;
 }
 
+function setBusy(b) { $('#hostBtn').disabled = b; $('#joinBtn').disabled = b; }
+
 $('#hostBtn').addEventListener('click', async () => {
   const name = readName(); if (!name || libsMissing()) return;
-  askPermissions(); // first, while the tap still counts: iOS needs it for the prompts
+  startPermissions(video); // first, while the tap still counts: iOS needs it for the prompts
   unlockAudio();
   setBusy(true); setMsg($('#homeMsg'), 'Creating game…');
   try {
     net = new Net(handlers);
     const code = await net.host();
     me.id = net.id; me.name = name;
-    game = { phase: 'lobby', hpMax: 100, players: new Map(), winner: null };
-    setInterval(hostTick, 2000);
-    hostHandle(me.id, { t: 'join', name });
+    ref = new Referee({ hostId: net.id, send: (id, m) => net.sendTo(id, m), broadcast: (m) => net.broadcast(m) });
+    setInterval(() => ref.tick(), 250);
+    setInterval(() => { for (const c of net.conns.values()) if (c.open) c.send({ t: 'tick' }); }, 2000);
+    ref.handle(me.id, { t: 'join', name, weapon: me.weapon });
+    if (perm.allOk) ref.handle(me.id, { t: 'ready', ok: true });
     enterLobby(code);
   } catch (e) {
     setMsg($('#homeMsg'), e.message, true);
@@ -83,14 +102,14 @@ async function join() {
   const name = readName(); if (!name || libsMissing()) return;
   const code = cleanCode($('#codeIn').value);
   if (code.length !== 5) { setMsg($('#homeMsg'), 'Join codes are 5 characters.', true); return; }
-  askPermissions();
+  startPermissions(video);
   unlockAudio();
   setBusy(true); setMsg($('#homeMsg'), 'Joining…');
   try {
     net = new Net(handlers);
     await net.join(code);
     me.id = net.id; me.name = name;
-    net.toHost({ t: 'join', name });
+    net.toHost({ t: 'join', name, weapon: me.weapon });
     if (perm.allOk) net.toHost({ t: 'ready', ok: true });
     enterLobby(code);
     lastHostMsg = Date.now();
@@ -103,41 +122,20 @@ async function join() {
   } finally { setBusy(false); }
 }
 
-function setBusy(b) { $('#hostBtn').disabled = b; $('#joinBtn').disabled = b; }
+/* ================= permissions ================= */
 
-/* ---------- lobby ---------- */
-
-function enterLobby(code) {
-  renderPerms();
-  $('#codeOut').textContent = code;
-  document.body.classList.toggle('is-host', !!net.isHost);
-  show('lobby');
-}
-
-$('#shareBtn').addEventListener('click', async () => {
-  const url = `${location.origin}${location.pathname}?code=${net.code}`;
-  try {
-    if (navigator.share) await navigator.share({ title: 'Camera Tag', text: `Join my Camera Tag game: ${net.code}`, url });
-    else { await navigator.clipboard.writeText(url); $('#shareBtn').textContent = 'Link copied'; }
-  } catch { /* cancelled */ }
-});
-
-function askPermissions() {
-  startPermissions(video);
-}
-
-$('#permRetry').addEventListener('click', () => { unlockAudio(); askPermissions(); });
+$('#permRetry').addEventListener('click', () => { unlockAudio(); startPermissions(video); });
 
 perm.onChange = () => {
   renderPerms();
   if (perm.allOk && !me.ready) {
     me.ready = true;
     keepAwake();
-    if (net?.id && me.id) net.toHost({ t: 'ready', ok: true });
+    if (net && me.id) net.toHost({ t: 'ready', ok: true });
   }
 };
 
-const ICON = { idle: '○', wait: '…', ok: '✓', fail: '✕' };
+const ICON = { idle: '○', wait: '•', ok: '✓', fail: '✕' };
 function renderPerms() {
   $('#permList').innerHTML = CHECKS.map((k) => {
     const s = perm.status[k];
@@ -166,11 +164,26 @@ async function keepAwake() {
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* not supported */ }
 }
 document.addEventListener('visibilitychange', () => {
-  // The browser drops the wake lock when the page is hidden; take it again on return.
   if (document.visibilityState === 'visible' && me.ready && (!wakeLock || wakeLock.released)) keepAwake();
 });
 
-$('#hpSel').addEventListener('change', (e) => net.toHost({ t: 'hp', hp: Number(e.target.value) }));
+/* ================= lobby ================= */
+
+function enterLobby(code) {
+  renderPerms();
+  $('#codeOut').textContent = code;
+  document.body.classList.toggle('is-host', !!net.isHost);
+  show('lobby');
+}
+
+$('#shareBtn').addEventListener('click', async () => {
+  const url = `${location.origin}${location.pathname}?code=${net.code}`;
+  try {
+    if (navigator.share) await navigator.share({ title: 'Camera Tag', text: `Join my Camera Tag game: ${net.code}`, url });
+    else { await navigator.clipboard.writeText(url); $('#shareBtn').textContent = 'Link copied'; }
+  } catch { /* cancelled */ }
+});
+
 $('#startBtn').addEventListener('click', () => net.toHost({ t: 'start' }));
 $('#leaveBtn').addEventListener('click', leave);
 $('#exitBtn').addEventListener('click', leave);
@@ -186,130 +199,245 @@ function sayBye() {
 }
 window.addEventListener('pagehide', sayBye);
 
+const STAT_MAX = { dmg: 70, range: 400, rate: 1000 / 105, mag: 32 };
+function weaponStats(w) {
+  const pct = (v) => `${Math.round(Math.max(0.06, Math.min(1, v)) * 100)}%`;
+  return [
+    ['Damage', pct(w.dmg / STAT_MAX.dmg)],
+    ['Range', pct(Math.sqrt(w.range[1] / STAT_MAX.range))],
+    ['Fire rate', pct((1000 / w.fireMs) / STAT_MAX.rate)],
+    ['Magazine', pct(w.mag / STAT_MAX.mag)],
+  ].map(([k, v]) => `<div class="stat">${k}<i style="--v:${v}"></i></div>`).join('');
+}
+
+function renderWeapons() {
+  const cur = myWeaponId();
+  $('#weaponPick').innerHTML = WEAPON_IDS.map((id) => {
+    const w = WEAPONS[id];
+    return `<button class="wcard ${id === cur ? 'sel' : ''}" data-w="${id}">
+      <span class="wn">${w.name}</span><span class="wb">${w.blurb}</span>${weaponStats(w)}
+    </button>`;
+  }).join('');
+}
+$('#weaponPick').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-w]');
+  if (!b) return;
+  me.weapon = b.dataset.w;
+  localStorage.setItem('camtag-weapon', me.weapon);
+  net.toHost({ t: 'weapon', weapon: me.weapon });
+  sfx.reload(600);
+});
+
+const SETTING_LABEL = {
+  mode: ['Mode', (v) => MODES[v].name],
+  hp: ['Health', (v) => `${v} HP`],
+  minutes: ['Time limit', (v) => `${v} min`],
+  zone: ['Zone size', (v) => `${v} m`],
+  scatter: ['Spread-out time', (v) => `${v} s`],
+};
+
+function renderSettings() {
+  const s = view.settings;
+  const host = net.isHost;
+  const keys = Object.keys(SETTINGS).filter((k) =>
+    !(k === 'minutes' && s.mode === 'elim') && !(k === 'zone' && s.mode !== 'br'));
+  $('#settingsBox').innerHTML = keys.map((k) => {
+    const [label, fmt] = SETTING_LABEL[k];
+    return `<div class="setting"><span>${label}</span><div class="seg">${SETTINGS[k].map((v) =>
+      `<button data-k="${k}" data-v="${v}" class="${s[k] === v ? 'on' : ''}" ${host ? '' : 'disabled'}>${fmt(v)}</button>`).join('')}</div></div>`;
+  }).join('') + `<p class="mode-blurb">${MODES[s.mode].blurb}${host ? '' : ' The host picks the settings.'}</p>`;
+}
+$('#settingsBox').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-k]');
+  if (!b || !net.isHost) return;
+  const k = b.dataset.k;
+  const v = k === 'mode' ? b.dataset.v : Number(b.dataset.v);
+  net.toHost({ t: 'settings', [k]: v });
+});
+
 function renderLobby() {
   const players = view.players;
-  const mine = players.find((p) => p.id === me.id);
+  const m = mine();
+
+  renderWeapons();
+  renderSettings();
 
   const pick = $('#colorPick');
   pick.innerHTML = '';
   COLORS.forEach((c, i) => {
     const owner = players.find((p) => p.color === i);
     const b = document.createElement('button');
-    b.className = 'swatch' + (mine?.color === i ? ' mine' : '');
+    b.className = 'swatch' + (m?.color === i ? ' mine' : '');
     b.style.setProperty('--c', c.hex);
     b.disabled = !!owner && owner.id !== me.id;
-    b.title = owner ? `${c.name}: ${owner.name}` : c.name;
-    b.innerHTML = `<span>${c.name}</span>`;
+    b.setAttribute('aria-label', owner ? `${c.name}: ${owner.name}` : c.name);
+    if (owner && owner.id !== me.id) b.innerHTML = `<span class="tk">${esc(owner.name.slice(0, 3))}</span>`;
     b.addEventListener('click', () => net.toHost({ t: 'color', color: i }));
     pick.appendChild(b);
   });
-  if (mine) {
-    $('#myColorName').textContent = COLORS[mine.color].name;
-    $('#myColorName').style.color = COLORS[mine.color].hex;
+  if (m) {
+    $('#myColorName').textContent = COLORS[m.color].name;
+    $('#myColorName').style.color = COLORS[m.color].hex;
   }
 
+  $('#squadCount').textContent = `${players.length}/6`;
   $('#playerList').innerHTML = players.map((p) => `
     <li>
       <span class="dot" style="--c:${COLORS[p.color].hex}"></span>
       <span class="pname">${esc(p.name)}${p.host ? ' <em>host</em>' : ''}${p.id === me.id ? ' <em>you</em>' : ''}</span>
+      <span class="pw">${WEAPONS[p.weapon].name}</span>
       <span class="pstate ${p.ready ? 'ok' : ''}">${p.ready ? 'Ready' : 'Setting up'}</span>
     </li>`).join('');
 
   if (net.isHost) {
     const notReady = players.filter((p) => !p.ready).length;
-    const start = $('#startBtn');
-    start.disabled = players.length < 2 || notReady > 0;
+    $('#startBtn').disabled = players.length < 2 || notReady > 0;
     setMsg($('#lobbyMsg'),
       players.length < 2 ? 'Waiting for at least one more player…'
-        : notReady ? `Waiting for ${notReady} player${notReady > 1 ? 's' : ''} to enable sensors…`
+        : notReady ? `Waiting for ${notReady} player${notReady > 1 ? 's' : ''} to finish setting up…`
           : 'Everyone is ready.');
-    $('#hpSel').value = String(view.hpMax);
   } else {
-    setMsg($('#lobbyMsg'), `Starting HP: ${view.hpMax}. Waiting for the host to start…`);
+    setMsg($('#lobbyMsg'), 'Waiting for the host to start…');
   }
 }
 
-/* ---------- game screen ---------- */
+/* ================= firing ================= */
 
 const fireBtn = $('#fireBtn');
-fireBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); fire(); });
+let trigger = false;
+let lastFire = 0;
+let lock = { person: false, hue: null, head: false, t: 0 };
+let zoom = 1;
 
-async function fire() {
-  if (!view || view.phase !== 'playing') return;
-  const mine = view.players.find((p) => p.id === me.id);
-  if (!mine?.alive) return;
-  const now = Date.now();
-  if (now - me.lastFire < COOLDOWN_MS) return;
-  me.lastFire = now;
-  const heading = sensors.heading;   // aim at the moment of the press
-  sfx.shoot();
-  navigator.vibrate?.(20);
-  fireBtn.classList.remove('cool'); void fireBtn.offsetWidth; fireBtn.classList.add('cool');
-  $('#crosshair').classList.add('fired');
-  setTimeout(() => $('#crosshair').classList.remove('fired'), 120);
-  let r = { person: false, hue: null };
-  try { r = await analyzeFrame(video); } catch { /* treat as miss */ }
-  net.toHost({ t: 'shot', heading, person: r.person, hue: r.hue });
+fireBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  try { fireBtn.setPointerCapture(e.pointerId); } catch { /* no active pointer */ }
+  trigger = true;
+  fireBtn.classList.add('down');
+  pull();
+});
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  fireBtn.addEventListener(ev, () => { trigger = false; fireBtn.classList.remove('down'); });
+}
+fireBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+/** One trigger pull; automatic weapons keep firing while the button is held. */
+function pull() {
+  fire();
+  const w = myWeapon();
+  if (w.auto && trigger) setTimeout(() => { if (trigger) pull(); }, w.fireMs);
 }
 
-// Continuous check so the crosshair shows when a person is in it.
+function canShoot() {
+  const m = mine();
+  return view && m?.alive && view.phase === 'playing';
+}
+
+async function fire() {
+  if (!view) return;
+  const m = mine();
+  if (!m?.alive) return;
+  if (view.phase === 'scatter') { shotMessage('Shooting is locked: spread out!', 'miss'); return; }
+  if (view.phase !== 'playing') return;
+  const now = Date.now();
+  const w = myWeapon();
+  if (kit.healUntil > now) { shotMessage('Healing…', 'miss'); return; }
+  if (kit.reloadUntil > now) return;
+  if (kit.ammo <= 0) { sfx.empty(); reload(); return; }
+  if (now - lastFire < w.fireMs - 10) return;
+  lastFire = now;
+  kit.ammo--;
+  const heading = sensors.heading; // aim at the moment of the shot
+
+  sfx.shoot(myWeaponId());
+  vibrate(w.dmg > 40 ? 40 : 15);
+  kick();
+  renderAmmo();
+
+  // Fast weapons use the continuous lock check; slow ones look again to be sure.
+  let r = lock;
+  if (now - lock.t > 350) {
+    try { r = await analyzeFrame(video, zoom); } catch { r = { person: false, hue: null, head: false }; }
+  }
+  net.toHost({ t: 'shot', heading, person: r.person, hue: r.hue, head: r.head });
+  if (kit.ammo <= 0) setTimeout(reload, 250);
+}
+
+function kick() {
+  const c = $('#crosshair');
+  c.classList.remove('kick'); void c.offsetWidth; c.classList.add('kick');
+  setTimeout(() => c.classList.remove('kick'), 90);
+  const mz = $('#muzzle');
+  mz.classList.remove('on'); void mz.offsetWidth; mz.classList.add('on');
+  document.body.classList.remove('shake'); void document.body.offsetWidth; document.body.classList.add('shake');
+}
+
+function reload() {
+  const w = myWeapon();
+  const now = Date.now();
+  if (!mine()?.alive || kit.reloadUntil > now || kit.ammo >= kit.mag || kit.healUntil > now) return;
+  kit.reloadUntil = now + w.reloadMs;
+  kit.reloadMs = w.reloadMs;
+  sfx.reload(w.reloadMs);
+  net.toHost({ t: 'reload' });
+  setTimeout(() => { if (kit.reloadUntil && Date.now() >= kit.reloadUntil - 50) { kit.ammo = kit.mag; kit.reloadUntil = 0; renderAmmo(); } }, w.reloadMs);
+}
+$('#reloadBtn').addEventListener('click', reload);
+
+$('#healBtn').addEventListener('click', () => {
+  const m = mine();
+  const now = Date.now();
+  if (!m?.alive || kit.medkits <= 0 || kit.healUntil > now || m.hp >= view.settings.hp) {
+    if (m && m.hp >= view.settings.hp) shotMessage('Already at full health', 'miss');
+    else if (kit.medkits <= 0) shotMessage('No medkits left', 'miss');
+    return;
+  }
+  trigger = false;
+  kit.healUntil = now + HEAL_MS;
+  kit.medkits--;
+  net.toHost({ t: 'heal' });
+  shotMessage('Healing… hold still', 'miss');
+});
+
+$('#zoomBtn').addEventListener('click', () => setZoom(zoom > 1 ? 1 : myWeapon().zoom));
+function setZoom(z) {
+  zoom = z;
+  document.body.style.setProperty('--zoom', z);
+  document.body.classList.toggle('zoomed', z > 1);
+  document.body.classList.toggle('scoped', z >= 2.5);
+  $('#zoomBtn').classList.toggle('on', z > 1);
+  $('#zoomBtn').textContent = z > 1 ? `${z}×` : 'Scope';
+  sfx.zoom();
+}
+
+// Continuous check so the crosshair shows when a person (or a head) is in it.
 let lockLoop = false;
 async function runLockLoop() {
   if (lockLoop) return;
   lockLoop = true;
   while (document.body.dataset.screen === 'game') {
     try {
-      const r = await analyzeFrame(video);
-      $('#crosshair').classList.toggle('locked', r.person);
+      const r = await analyzeFrame(video, zoom);
+      lock = { ...r, t: Date.now() };
+      const c = $('#crosshair');
+      c.classList.toggle('locked', r.person);
+      c.classList.toggle('headlock', r.person && r.head);
     } catch { /* ignore */ }
-    await new Promise((res) => setTimeout(res, 300));
+    await new Promise((res) => setTimeout(res, 40));
   }
   lockLoop = false;
 }
 
-setInterval(() => {
-  $('#headingText').textContent = compassLabel(sensors.heading);
-  const stale = !sensors.pos || Date.now() - sensors.pos.t > 12000;
-  $('#gpsText').textContent = stale ? 'GPS: searching' : `GPS ±${Math.round(sensors.pos.acc)} m`;
-  $('#gpsText').classList.toggle('bad', stale || sensors.pos.acc > 20);
-  $('#headingText').classList.toggle('bad', sensors.heading == null);
-}, 250);
+/* ================= HUD ================= */
 
-function renderGame() {
-  const players = view.players;
-  const mine = players.find((p) => p.id === me.id);
-  if (!mine) return;
-  const c = COLORS[mine.color];
-  $('#meChip').textContent = mine.name;
-  $('#meChip').style.setProperty('--c', c.hex);
-  $('#hpFill').style.width = `${(mine.hp / view.hpMax) * 100}%`;
-  $('#hpFill').classList.toggle('low', mine.hp / view.hpMax <= 0.3);
-  $('#hpText').textContent = `${mine.hp} HP`;
-  const alive = players.filter((p) => p.alive).length;
-  $('#aliveText').textContent = `${alive} of ${players.length} left`;
-
-  $('#scoreList').innerHTML = players
-    .filter((p) => p.id !== me.id)
-    .map((p) => `<li class="${p.alive ? '' : 'dead'}"><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${esc(p.name)} <b>${p.alive ? p.hp : 'OUT'}</b></li>`)
-    .join('');
-
-  fireBtn.disabled = !mine.alive || view.phase !== 'playing';
-  $('#outOverlay').classList.toggle('hidden', mine.alive || view.phase === 'over');
-  if (me.wasAlive && !mine.alive) sfx.out();
-  me.wasAlive = mine.alive;
-
-  const over = view.phase === 'over';
-  $('#overOverlay').classList.toggle('hidden', !over);
-  if (over) {
-    const w = players.find((p) => p.id === view.winner);
-    $('#winnerText').textContent = w ? (w.id === me.id ? 'You win!' : `${w.name} wins`) : 'Game over';
-    $('#finalList').innerHTML = [...players]
-      .sort((a, b) => b.kills - a.kills || b.hp - a.hp)
-      .map((p) => `<li><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${esc(p.name)} <b>${p.kills} elim${p.kills === 1 ? '' : 's'}</b></li>`)
-      .join('');
-    $('#againBtn').hidden = !net.isHost;
-    $('#waitHost').hidden = net.isHost;
-  }
+function renderAmmo() {
+  const t = $('#ammoText');
+  t.innerHTML = `<b>${kit.ammo}</b>/${kit.mag}`;
+  t.classList.toggle('low', kit.ammo > 0 && kit.ammo <= Math.ceil(kit.mag / 4));
+  t.classList.toggle('empty', kit.ammo === 0);
+  $('#reloadBtn').classList.toggle('need', kit.ammo === 0 && !(kit.reloadUntil > Date.now()));
+  $('#medCount').textContent = kit.medkits;
+  $('#healBtn').disabled = kit.medkits <= 0;
 }
 
 let shotTimer = 0;
@@ -318,7 +446,21 @@ function shotMessage(text, kind) {
   el.textContent = text;
   el.className = `show ${kind}`;
   clearTimeout(shotTimer);
-  shotTimer = setTimeout(() => { el.className = ''; }, 1400);
+  shotTimer = setTimeout(() => { el.className = ''; }, kind === 'miss' ? 1100 : 1500);
+}
+
+let bannerTimer = 0;
+function banner(text, kind = '', sub = '', ms = 1600) {
+  const el = $('#banner');
+  el.innerHTML = `${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}`;
+  el.className = `show ${kind}`;
+  clearTimeout(bannerTimer);
+  if (ms) bannerTimer = setTimeout(() => { el.className = ''; }, ms);
+}
+
+function hitmarker(kind) {
+  const h = $('#hitmarker');
+  h.className = ''; void h.offsetWidth; h.className = `on ${kind}`;
 }
 
 function addFeed(text) {
@@ -327,14 +469,210 @@ function addFeed(text) {
   const feed = $('#feed');
   feed.prepend(li);
   while (feed.children.length > 4) feed.lastChild.remove();
-  setTimeout(() => li.classList.add('fade'), 4000);
-  setTimeout(() => li.remove(), 5000);
+  setTimeout(() => li.classList.add('fade'), 4500);
+  setTimeout(() => li.remove(), 5400);
 }
 
-/* ---------- messages from the host (every device) ---------- */
+function damageArc(fromBearing) {
+  const h = sensors.heading;
+  if (fromBearing == null || h == null) return;
+  const el = document.createElement('div');
+  el.className = 'darc';
+  el.style.transform = `rotate(${fromBearing - h}deg)`;
+  $('#dmgDirs').appendChild(el);
+  setTimeout(() => el.remove(), 1900);
+}
+
+// Compass tape: ticks every 15°, labels every 45°, laid out once over -180..540.
+const PPD = 3; // pixels per degree
+(function buildTape() {
+  const strip = $('#tapeStrip');
+  const names = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
+  let html = '';
+  for (let d = -180; d <= 540; d += 15) {
+    const n = ((d % 360) + 360) % 360;
+    const x = (d + 180) * PPD;
+    html += `<i class="${n % 45 === 0 ? 'big' : ''}" style="left:${x}px"></i>`;
+    if (n % 45 === 0) html += `<span class="${n % 90 === 0 ? 'c' : ''}" style="left:${x}px">${names[n]}</span>`;
+  }
+  strip.innerHTML = html;
+})();
+
+let scanData = null;
+let lastBeat = 0;
+let lastCountdown = null;
+
+function hudFrame() {
+  requestAnimationFrame(hudFrame);
+  if (document.body.dataset.screen !== 'game' || !view) return;
+  const now = Date.now();
+  const h = sensors.heading;
+  const tapeW = $('#tape').clientWidth;
+
+  if (h != null) $('#tapeStrip').style.transform = `translateX(${tapeW / 2 - (h + 180) * PPD}px)`;
+
+  // markers on the tape: scan targets and the zone centre
+  let marks = '';
+  const place = (b, cls, label, color) => {
+    if (h == null) return;
+    let rel = ((b - h + 540) % 360) - 180;
+    const half = tapeW / 2 / PPD - 4;
+    rel = Math.max(-half, Math.min(half, rel));
+    marks += `<b class="${cls}" style="left:${tapeW / 2 + rel * PPD}px;${color ? `--c:${color};border-bottom-color:${color}` : ''}"><small>${label}</small></b>`;
+  };
+  if (scanData && scanData.until > hostNow()) {
+    for (const t of scanData.targets) place(t.bearing, '', `${t.dist}m`, COLORS[t.color]?.hex);
+  }
+  const z = view.zone;
+  let zoneInfo = null;
+  if (z && sensors.pos) {
+    const r = zoneRadius(z, hostNow());
+    const d = distance(sensors.pos, z);
+    const b = bearing(sensors.pos, z);
+    zoneInfo = { r, d, b };
+    if (view.phase === 'playing' || view.phase === 'scatter') place(b, 'zone', 'zone');
+  }
+  $('#tapeMarks').innerHTML = marks;
+
+  $('#headingText').textContent = compassLabel(h);
+  const stale = !sensors.pos || now - sensors.pos.t > 12000;
+  $('#gpsText').textContent = stale ? 'GPS: searching' : `GPS ±${Math.round(sensors.pos.acc)} m`;
+  $('#gpsText').classList.toggle('bad', stale || sensors.pos.acc > 20);
+  $('#headingText').classList.toggle('bad', h == null);
+
+  // reload and heal rings
+  const rl = kit.reloadUntil > now ? 1 - (kit.reloadUntil - now) / (kit.reloadMs || 1) : 0;
+  $('#reloadRing').style.setProperty('--p', rl);
+  const hl = kit.healUntil > now ? 1 - (kit.healUntil - now) / HEAL_MS : 0;
+  $('#healRing').style.setProperty('--p', hl);
+  if (kit.reloadUntil && now >= kit.reloadUntil) { kit.reloadUntil = 0; kit.ammo = kit.mag; renderAmmo(); }
+
+  // mode pill and countdowns
+  const pill = $('#modePill');
+  const alive = view.players.filter((p) => p.alive).length;
+  if (view.phase === 'scatter') {
+    const left = Math.max(0, Math.ceil((view.phaseEnds - hostNow()) / 1000));
+    pill.textContent = `SPREAD ${left}s`;
+    pill.classList.add('hot');
+    if (left !== lastCountdown) {
+      lastCountdown = left;
+      if (left <= 3 && left > 0) { sfx.beep(); banner(String(left), 'big', '', 900); }
+      else if (left > 3) banner('Spread out!', '', `Shooting unlocks in ${left} s`, 0);
+    }
+    fireBtn.classList.add('locked');
+  } else {
+    fireBtn.classList.toggle('locked', !canShoot());
+    if (view.endsAt && view.phase === 'playing') {
+      const s = Math.max(0, Math.round((view.endsAt - hostNow()) / 1000));
+      pill.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${view.settings.mode === 'br' ? ` · ${alive} left` : ''}`;
+      pill.classList.toggle('hot', s <= 30);
+    } else {
+      pill.textContent = `${alive} left`;
+      pill.classList.remove('hot');
+    }
+  }
+
+  // zone guidance
+  const zm = $('#zoneMsg');
+  if (zoneInfo && view.phase !== 'over' && mine()?.alive) {
+    const out = zoneInfo.d > zoneInfo.r;
+    zm.hidden = false;
+    zm.classList.toggle('out', out);
+    $('#zoneEdge').classList.toggle('on', out);
+    $('#zoneArrow').style.transform = h == null ? '' : `rotate(${zoneInfo.b - h}deg)`;
+    $('#zoneText').textContent = out
+      ? `Outside the zone: ${Math.round(zoneInfo.d - zoneInfo.r)} m to safety`
+      : `Zone ${Math.round(zoneInfo.r)} m · edge in ${Math.round(zoneInfo.r - zoneInfo.d)} m`;
+  } else {
+    zm.hidden = true;
+    $('#zoneEdge').classList.remove('on');
+  }
+
+  // respawn countdown
+  const m = mine();
+  if (m && !m.alive && m.respawnAt && view.phase === 'playing') {
+    const s = Math.max(0, Math.ceil((m.respawnAt - hostNow()) / 1000));
+    $('#deadNote').textContent = `Respawning in ${s} s`;
+  }
+
+  // low health heartbeat
+  if (m?.alive && m.hp / view.settings.hp <= 0.3 && now - lastBeat > 1100) { lastBeat = now; sfx.heartbeat(); }
+}
+requestAnimationFrame(hudFrame);
+
+function renderGame() {
+  const players = view.players;
+  const m = mine();
+  if (!m) return;
+  const c = COLORS[m.color];
+  const max = view.settings.hp;
+  $('#meChip').textContent = m.name;
+  $('#meChip').style.setProperty('--c', c.hex);
+  const pct = `${(m.hp / max) * 100}%`;
+  $('#hpFill').style.width = pct;
+  $('#hpGhost').style.width = pct;
+  $('#hpFill').classList.toggle('low', m.hp / max <= 0.3);
+  $('#hpText').textContent = m.hp;
+  $('#vignette').classList.toggle('on', m.alive && m.hp / max <= 0.3);
+
+  const w = WEAPONS[m.weapon];
+  $('#weaponName').textContent = w.name;
+  $('#crosshair').dataset.w = m.weapon;
+  $('#zoomBtn').hidden = w.zoom <= 1;
+  if (w.zoom <= 1 && zoom > 1) setZoom(1);
+
+  $('#scoreList').innerHTML = players
+    .filter((p) => p.id !== me.id)
+    .map((p) => `<li class="${p.alive ? '' : 'dead'}"><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${esc(p.name)} <b>${p.alive ? p.hp : p.connected ? 'DOWN' : 'LEFT'}</b></li>`)
+    .join('');
+
+  const over = view.phase === 'over';
+  $('#deadOverlay').classList.toggle('hidden', m.alive || over);
+  if (!m.alive && !over) {
+    const dm = view.settings.mode === 'dm';
+    $('#deadTitle').textContent = dm ? 'Down' : 'Eliminated';
+    if (!dm) $('#deadNote').textContent = "You're spectating until the round ends.";
+  }
+  if (me.wasAlive && !m.alive && !over) { sfx.out(); vibrate([200, 80, 200]); if (zoom > 1) setZoom(1); }
+  if (!me.wasAlive && m.alive && view.phase === 'playing') { renderAmmo(); }
+  me.wasAlive = m.alive;
+
+  $('#overOverlay').classList.toggle('hidden', !over);
+  if (over) renderResults();
+}
+
+function renderResults() {
+  const players = view.players;
+  const w = players.find((p) => p.id === view.winner);
+  $('#overKicker').textContent = `${MODES[view.settings.mode].name} · round over`;
+  $('#winnerText').textContent = w ? (w.id === me.id ? 'Victory!' : `${w.name} wins`) : 'Draw';
+  const acc = (p) => (p.stats.shots ? Math.round((p.stats.hits / p.stats.shots) * 100) : 0);
+  const ranked = [...players].sort((a, b) =>
+    (b.id === view.winner) - (a.id === view.winner) || b.stats.kills - a.stats.kills || a.stats.deaths - b.stats.deaths || b.stats.dmg - a.stats.dmg);
+  $('#results').innerHTML = `<tr><th>#</th><th>Player</th><th>K</th><th>D</th><th>Dmg</th><th>Acc</th><th>HS</th></tr>` +
+    ranked.map((p, i) => `<tr class="${p.id === me.id ? 'me' : ''}"><td>${i + 1}</td><td><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${esc(p.name)}</td>
+      <td>${p.stats.kills}</td><td>${p.stats.deaths}</td><td>${p.stats.dmg}</td><td>${acc(p)}%</td><td>${p.stats.heads}</td></tr>`).join('');
+
+  const best = (score, min = 1) => {
+    const top = [...players].sort((a, b) => score(b) - score(a))[0];
+    return top && score(top) >= min ? top : null;
+  };
+  const awards = [
+    ['Sharpshooter', best((p) => (p.stats.shots >= 5 ? acc(p) : 0)), (p) => `${acc(p)}% accuracy`],
+    ['Headhunter', best((p) => p.stats.heads), (p) => `${p.stats.heads} headshots`],
+    ['Long shot', best((p) => p.stats.longest), (p) => `${p.stats.longest} m hit`],
+    ['Most damage', best((p) => p.stats.dmg), (p) => `${p.stats.dmg} damage`],
+  ].filter(([, p]) => p);
+  $('#awards').innerHTML = awards.map(([title, p, fmt]) => `<div class="award"><b>${title}</b><span>${esc(p.name)}</span> <span class="hint">${fmt(p)}</span></div>`).join('');
+  $('#againBtn').hidden = !net.isHost;
+  $('#waitHost').hidden = net.isHost;
+}
+
+/* ================= messages from the host (every device) ================= */
 
 function onServerMsg(msg) {
   lastHostMsg = Date.now();
+  if (msg.serverNow) clockOffset = msg.serverNow - Date.now();
   switch (msg.t) {
     case 'tick':
       break;
@@ -342,34 +680,73 @@ function onServerMsg(msg) {
       if (!net.isHost) onHostGone();
       break;
     case 'state': {
-      const prevPhase = view?.phase;
+      const prev = view?.phase;
       view = msg;
-      if (msg.phase === 'lobby') { show('lobby'); renderLobby(); me.wasAlive = true; }
-      else {
-        if (document.body.dataset.screen !== 'game') { show('game'); runLockLoop(); }
-        if (prevPhase === 'lobby' && msg.phase === 'playing') { addFeed('Game on!'); navigator.vibrate?.([60, 40, 60]); }
+      if (msg.phase === 'lobby') {
+        show('lobby'); renderLobby();
+        me.wasAlive = true; lastCountdown = null; scanData = null;
+        if (zoom > 1) setZoom(1);
+      } else {
+        if (document.body.dataset.screen !== 'game') { show('game'); runLockLoop(); renderAmmo(); }
+        if (prev === 'lobby' && msg.phase === 'scatter') { vibrate([60, 40, 60]); sfx.beep(); }
+        if (prev !== 'over' && msg.phase === 'over') {
+          const won = msg.winner === me.id;
+          won ? sfx.streak() : sfx.out();
+          trigger = false;
+          if (zoom > 1) setZoom(1);
+        }
         renderGame();
       }
       break;
     }
+    case 'kit': {
+      const prevMag = kit.mag;
+      kit.ammo = msg.ammo;
+      kit.mag = msg.mag;
+      kit.medkits = msg.medkits;
+      // Trust the host's timers, but keep a local reload that is already running.
+      const rl = toLocal(msg.reloadUntil);
+      if (msg.reloadUntil) { kit.reloadUntil = rl; kit.reloadMs = kit.reloadMs || myWeapon().reloadMs; }
+      else if (!(kit.reloadUntil > Date.now()) || prevMag !== msg.mag) kit.reloadUntil = 0;
+      if (kit.healUntil && !msg.healUntil && view?.phase !== 'lobby') {
+        if (Date.now() >= kit.healUntil - 400) { sfx.heal(); shotMessage('Healed', 'hit'); }
+        else shotMessage('Healing interrupted!', 'miss');
+      }
+      kit.healUntil = msg.healUntil ? toLocal(msg.healUntil) : 0;
+      renderAmmo();
+      break;
+    }
     case 'shot':
+      if (Number.isFinite(msg.ammo)) { kit.ammo = Math.min(kit.ammo, msg.ammo); renderAmmo(); }
       if (msg.hit) {
-        shotMessage(msg.killed ? `Eliminated ${msg.target}!` : `Hit ${msg.target}${msg.dist ? ` · ${msg.dist} m` : ''}`, 'hit');
-        msg.killed ? sfx.kill() : sfx.hit();
-      } else {
+        const kind = msg.killed ? 'kill' : msg.head ? 'head' : 'hit';
+        hitmarker(kind);
+        shotMessage(msg.killed ? `Eliminated ${msg.target}!` : `${msg.head ? 'HEADSHOT · ' : ''}${msg.target} −${msg.dmg} · ${msg.dist} m`, kind);
+        if (msg.killed) { sfx.kill(); vibrate([30, 30, 60]); } else if (msg.head) sfx.head(); else sfx.hit();
+      } else if (!msg.quiet) {
         shotMessage(msg.reason, 'miss');
-        sfx.miss();
       }
       break;
     case 'hurt': {
-      sfx.hurt();
-      navigator.vibrate?.(200);
+      msg.zone ? sfx.zone() : sfx.hurt();
+      vibrate(msg.zone ? 60 : 180);
       const f = $('#hurtFlash');
+      f.classList.toggle('zone', !!msg.zone);
       f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
-      if (msg.hp <= 0) $('#outBy').textContent = `Eliminated by ${msg.by}.`;
-      else addFeed(`${msg.by} hit you (−${msg.dmg})`);
+      if (!msg.zone) damageArc(msg.from);
+      if (msg.hp <= 0) $('#deadBy').textContent = msg.zone ? 'Caught outside the zone.' : `Taken out by ${msg.by}${msg.head ? ' (headshot)' : ''}.`;
+      else if (!msg.zone) addFeed(`${msg.by} hit you${msg.head ? ' in the head' : ''} −${msg.dmg}`);
       break;
     }
+    case 'announce':
+      if (msg.kind === 'streak') { sfx.streak(); banner(msg.text, 'streak'); }
+      else if (msg.text === 'Fight!') { sfx.beep(true); banner('Fight!', 'big', '', 1200); vibrate(120); }
+      else banner(msg.text, msg.kind === 'big' ? 'big' : '');
+      break;
+    case 'scan':
+      if (!scanData || scanData.until !== msg.until) sfx.scan();
+      scanData = { targets: msg.targets, until: msg.until };
+      break;
     case 'feed':
       addFeed(msg.text);
       break;
@@ -391,165 +768,6 @@ function onHostGone() {
 const handlers = {
   onServerMsg,
   onHostGone,
-  onHostMsg: (from, msg) => hostHandle(from, msg),
-  onLeave: (id) => hostDrop(id, 'left'),
+  onHostMsg: (from, msg) => { if (ref?.handle(from, msg) === 'kick') net.kick(from); },
+  onLeave: (id) => ref?.drop(id, 'left'),
 };
-
-/* ---------- referee (host only) ---------- */
-
-function publicState() {
-  return {
-    t: 'state',
-    phase: game.phase,
-    hpMax: game.hpMax,
-    winner: game.winner,
-    // No positions: nobody's phone learns where the others are.
-    players: [...game.players.values()].map((p) => ({
-      id: p.id, name: p.name, color: p.color, hp: p.hp, alive: p.alive,
-      ready: p.ready, kills: p.kills, host: p.id === me.id,
-    })),
-  };
-}
-
-function push() { net.broadcast(publicState()); }
-
-function hostHandle(from, msg) {
-  if (!msg || typeof msg !== 'object') return;
-  const now = Date.now();
-  const p = game.players.get(from);
-  if (p) p.lastSeen = now;
-  const isHost = from === me.id;
-
-  switch (msg.t) {
-    case 'join': {
-      if (p) return;
-      if (game.phase !== 'lobby') { net.sendTo(from, { t: 'reject', text: 'That game has already started.' }); net.kick(from); return; }
-      if (game.players.size >= MAX_PLAYERS) { net.sendTo(from, { t: 'reject', text: `That game is full (${MAX_PLAYERS} players).` }); net.kick(from); return; }
-      const used = new Set([...game.players.values()].map((q) => q.color));
-      const color = COLORS.findIndex((_, i) => !used.has(i));
-      const name = String(msg.name || 'Player').replace(/\s+/g, ' ').trim().slice(0, 16) || 'Player';
-      game.players.set(from, {
-        id: from, name, color, hp: game.hpMax, alive: true, connected: true, ready: false,
-        kills: 0, lastSeen: now, lastShot: 0, pos: null,
-      });
-      if (!isHost) net.broadcast({ t: 'feed', text: `${name} joined` });
-      push();
-      break;
-    }
-    case 'color': {
-      const c = msg.color;
-      if (!p || game.phase !== 'lobby' || !Number.isInteger(c) || c < 0 || c >= COLORS.length) return;
-      if ([...game.players.values()].some((q) => q.color === c && q.id !== from)) return;
-      p.color = c; push();
-      break;
-    }
-    case 'bye':
-      if (p && !isHost) hostDrop(from, 'left');
-      break;
-    case 'ready':
-      if (!p) return;
-      p.ready = !!msg.ok; push();
-      break;
-    case 'pos': {
-      if (!p) return;
-      const { lat, lon, acc } = msg;
-      if (![lat, lon, acc].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return;
-      const next = { lat, lon, acc: Math.max(acc, 3), t: now };
-      if (p.pos) {
-        const dt = Math.max((now - p.pos.t) / 1000, 0.5);
-        const jump = distance(p.pos, next) - (p.pos.acc + next.acc);
-        if (jump / dt > MAX_SPEED) return; // impossible movement: ignore
-      }
-      p.pos = next;
-      break;
-    }
-    case 'hp':
-      if (isHost && game.phase === 'lobby' && [50, 100, 200].includes(msg.hp)) {
-        game.hpMax = msg.hp;
-        game.players.forEach((q) => { q.hp = msg.hp; });
-        push();
-      }
-      break;
-    case 'start': {
-      if (!isHost || game.phase !== 'lobby') return;
-      const ps = [...game.players.values()];
-      if (ps.length < 2 || ps.some((q) => !q.ready)) return;
-      ps.forEach((q) => { q.hp = game.hpMax; q.alive = true; q.kills = 0; q.lastShot = 0; });
-      game.winner = null;
-      game.phase = 'playing';
-      push();
-      break;
-    }
-    case 'again':
-      if (!isHost || game.phase !== 'over') return;
-      game.phase = 'lobby';
-      game.winner = null;
-      game.players.forEach((q) => { q.hp = game.hpMax; q.alive = true; q.kills = 0; });
-      push();
-      break;
-    case 'shot':
-      if (p) hostShot(p, msg, now);
-      break;
-  }
-}
-
-function hostShot(shooter, msg, now) {
-  if (game.phase !== 'playing' || !shooter.alive) return;
-  if (now - shooter.lastShot < COOLDOWN_MS - 100) return; // rate limit, small allowance for lag
-  shooter.lastShot = now;
-
-  const r = resolveShot({
-    shooter,
-    heading: msg.heading,
-    person: msg.person === true,
-    hue: Number.isFinite(msg.hue) ? msg.hue : null,
-    players: [...game.players.values()],
-    now,
-  });
-  if (!r.hit) { net.sendTo(shooter.id, { t: 'shot', hit: false, reason: r.reason }); return; }
-
-  const target = r.target;
-  target.hp = Math.max(0, target.hp - DAMAGE);
-  const killed = target.hp === 0;
-  if (killed) {
-    target.alive = false;
-    shooter.kills++;
-    net.broadcast({ t: 'feed', text: `${shooter.name} eliminated ${target.name}` });
-  }
-  net.sendTo(shooter.id, { t: 'shot', hit: true, target: target.name, killed, dist: Math.round(r.dist) });
-  net.sendTo(target.id, { t: 'hurt', by: shooter.name, dmg: DAMAGE, hp: target.hp });
-  checkWin();
-  push();
-}
-
-function checkWin() {
-  if (game.phase !== 'playing') return;
-  const alive = [...game.players.values()].filter((p) => p.alive);
-  if (alive.length <= 1) {
-    game.phase = 'over';
-    game.winner = alive[0]?.id ?? null;
-  }
-}
-
-function hostDrop(id, why) {
-  const p = game?.players.get(id);
-  if (!p) return;
-  if (game.phase === 'lobby') game.players.delete(id);
-  else { p.connected = false; p.alive = false; }
-  net.broadcast({ t: 'feed', text: `${p.name} ${why}` });
-  checkWin();
-  push();
-}
-
-function hostTick() {
-  const now = Date.now();
-  for (const c of net.conns.values()) if (c.open) c.send({ t: 'tick' });
-  for (const p of game.players.values()) {
-    if (p.id === me.id) continue;
-    if (p.connected && now - p.lastSeen > TIMEOUT_MS) hostDrop(p.id, 'lost connection');
-  }
-}
-
-function esc(s) {
-  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-}

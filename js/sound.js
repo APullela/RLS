@@ -1,16 +1,30 @@
-// Tiny synthesized sound effects, no audio files.
+// Synthesized sound effects: no audio files to download.
 
 let ac = null;
+let noiseBuf = null;
+export const audio = { on: localStorage.getItem('camtag-sound') !== 'off' };
+
+export function setSound(on) {
+  audio.on = on;
+  localStorage.setItem('camtag-sound', on ? 'on' : 'off');
+}
 
 export function unlockAudio() {
   try {
     ac = ac || new (window.AudioContext || window.webkitAudioContext)();
     if (ac.state === 'suspended') ac.resume();
+    if (!noiseBuf) {
+      noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.6, ac.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
   } catch { ac = null; }
 }
 
+const ready = () => ac && audio.on;
+
 function tone({ freq = 440, to = freq, dur = 0.12, type = 'square', vol = 0.15, delay = 0 }) {
-  if (!ac) return;
+  if (!ready()) return;
   const t = ac.currentTime + delay;
   const o = ac.createOscillator(), g = ac.createGain();
   o.type = type;
@@ -22,11 +36,52 @@ function tone({ freq = 440, to = freq, dur = 0.12, type = 'square', vol = 0.15, 
   o.start(t); o.stop(t + dur + 0.02);
 }
 
+/** Filtered noise burst: the body of a gunshot or a mechanical click. */
+function noise({ dur = 0.2, vol = 0.4, freq = 1200, q = 0.8, type = 'lowpass', delay = 0, sweep = null }) {
+  if (!ready()) return;
+  const t = ac.currentTime + delay;
+  const src = ac.createBufferSource();
+  src.buffer = noiseBuf;
+  const f = ac.createBiquadFilter();
+  f.type = type; f.Q.value = q;
+  f.frequency.setValueAtTime(freq, t);
+  if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t + dur);
+  const g = ac.createGain();
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f).connect(g).connect(ac.destination);
+  src.start(t); src.stop(t + dur + 0.02);
+}
+
+const GUNS = {
+  rifle:   () => { noise({ dur: 0.16, vol: 0.55, freq: 2600, sweep: 400 }); tone({ freq: 140, to: 50, dur: 0.12, type: 'sine', vol: 0.35 }); },
+  smg:     () => { noise({ dur: 0.09, vol: 0.4, freq: 3200, sweep: 700 }); tone({ freq: 180, to: 70, dur: 0.07, type: 'sine', vol: 0.22 }); },
+  shotgun: () => { noise({ dur: 0.45, vol: 0.8, freq: 1800, sweep: 150 }); tone({ freq: 90, to: 35, dur: 0.3, type: 'sine', vol: 0.5 }); },
+  sniper:  () => { noise({ dur: 0.6, vol: 0.75, freq: 4000, sweep: 120 }); tone({ freq: 110, to: 30, dur: 0.45, type: 'sine', vol: 0.5 }); tone({ freq: 1800, to: 900, dur: 0.05, type: 'square', vol: 0.05 }); },
+  pistol:  () => { noise({ dur: 0.14, vol: 0.5, freq: 3000, sweep: 500 }); tone({ freq: 200, to: 80, dur: 0.1, type: 'sine', vol: 0.25 }); },
+};
+
 export const sfx = {
-  shoot: () => tone({ freq: 900, to: 120, dur: 0.15, type: 'sawtooth', vol: 0.12 }),
-  hit: () => { tone({ freq: 660, dur: 0.08, type: 'square' }); tone({ freq: 990, dur: 0.12, type: 'square', delay: 0.08 }); },
-  miss: () => tone({ freq: 220, to: 160, dur: 0.12, type: 'triangle', vol: 0.1 }),
-  hurt: () => tone({ freq: 160, to: 60, dur: 0.3, type: 'sawtooth', vol: 0.2 }),
-  kill: () => [523, 659, 784, 1047].forEach((f, i) => tone({ freq: f, dur: 0.12, type: 'square', delay: i * 0.09 })),
+  shoot: (weapon) => (GUNS[weapon] || GUNS.rifle)(),
+  empty: () => noise({ dur: 0.04, vol: 0.3, freq: 4000, type: 'highpass' }),
+  reload: (ms = 2000) => {
+    const s = Math.min(ms / 1000, 3);
+    noise({ dur: 0.06, vol: 0.35, freq: 2500, type: 'bandpass', q: 3 });                 // mag out
+    noise({ dur: 0.08, vol: 0.4, freq: 1800, type: 'bandpass', q: 3, delay: s * 0.55 });  // mag in
+    noise({ dur: 0.05, vol: 0.45, freq: 3500, type: 'bandpass', q: 4, delay: s * 0.85 }); // rack
+    noise({ dur: 0.05, vol: 0.45, freq: 2200, type: 'bandpass', q: 4, delay: s * 0.9 });
+  },
+  hit: () => tone({ freq: 1400, to: 1300, dur: 0.05, type: 'square', vol: 0.12 }),
+  head: () => { tone({ freq: 2200, dur: 0.07, type: 'triangle', vol: 0.25 }); tone({ freq: 3300, dur: 0.12, type: 'triangle', vol: 0.18, delay: 0.05 }); },
+  miss: () => {},
+  kill: () => [523, 659, 784, 1047].forEach((f, i) => tone({ freq: f, dur: 0.12, type: 'square', vol: 0.12, delay: i * 0.08 })),
+  hurt: () => { noise({ dur: 0.25, vol: 0.5, freq: 600, sweep: 120 }); tone({ freq: 160, to: 60, dur: 0.25, type: 'sawtooth', vol: 0.15 }); },
   out: () => [392, 330, 262, 196].forEach((f, i) => tone({ freq: f, dur: 0.2, type: 'triangle', vol: 0.2, delay: i * 0.15 })),
+  heal: () => [440, 554, 659].forEach((f, i) => tone({ freq: f, dur: 0.15, type: 'sine', vol: 0.15, delay: i * 0.1 })),
+  beep: (hi = false) => tone({ freq: hi ? 1320 : 880, dur: hi ? 0.35 : 0.12, type: 'square', vol: 0.12 }),
+  heartbeat: () => { tone({ freq: 60, to: 45, dur: 0.12, type: 'sine', vol: 0.5 }); tone({ freq: 55, to: 40, dur: 0.12, type: 'sine', vol: 0.4, delay: 0.18 }); },
+  zone: () => tone({ freq: 300, to: 250, dur: 0.2, type: 'sawtooth', vol: 0.1 }),
+  scan: () => [1200, 900, 1200].forEach((f, i) => tone({ freq: f, dur: 0.08, type: 'sine', vol: 0.12, delay: i * 0.12 })),
+  zoom: () => noise({ dur: 0.05, vol: 0.2, freq: 5000, type: 'highpass' }),
+  streak: () => [659, 784, 988, 1319].forEach((f, i) => tone({ freq: f, dur: 0.14, type: 'square', vol: 0.12, delay: i * 0.07 })),
 };

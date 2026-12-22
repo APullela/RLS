@@ -14,12 +14,15 @@ export function loadModel() {
   return loading;
 }
 
-/** Copies the part of the video that is visible on screen (object-fit: cover) into the canvas. */
-function grabVisible(video) {
+/**
+ * Copies the part of the video that is visible on screen (object-fit: cover, then a
+ * centred zoom for scopes) into the canvas.
+ */
+function grabVisible(video, zoom = 1) {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) return false;
   const sw = window.innerWidth, sh = window.innerHeight;
-  const scale = Math.max(sw / vw, sh / vh);
+  const scale = Math.max(sw / vw, sh / vh) * zoom;
   const cw = sw / scale, ch = sh / scale;
   const W = 320, H = Math.round(W * ch / cw);
   canvas.width = W; canvas.height = H;
@@ -28,13 +31,14 @@ function grabVisible(video) {
 }
 
 /**
- * Looks at the current frame. Returns { person, hue } where person says whether
- * someone is under the screen centre and hue is their dominant shirt hue (or null).
- * Calls are queued so the model never runs twice at once.
+ * Looks at the current frame. Returns { person, hue, head } where person says whether
+ * someone is under the screen centre, hue is their dominant shirt hue (or null) and
+ * head says whether the crosshair is on their head. Calls are queued so the model
+ * never runs twice at once.
  */
-export function analyzeFrame(video) {
+export function analyzeFrame(video, zoom = 1) {
   const run = queue.then(async () => {
-    if (!model || !grabVisible(video)) return { person: false, hue: null };
+    if (!model || !grabVisible(video, zoom)) return { person: false, hue: null, head: false };
     const W = canvas.width, H = canvas.height;
     const preds = await model.detect(canvas, 10, 0.45);
     const tol = W * 0.06, mx = W / 2, my = H / 2;
@@ -46,8 +50,12 @@ export function analyzeFrame(video) {
         if (!best || w * h > best.bbox[2] * best.bbox[3]) best = p; // nearest = biggest
       }
     }
-    if (!best) return { person: false, hue: null };
-    return { person: true, hue: torsoHue(best.bbox, W, H) };
+    if (!best) return { person: false, hue: null, head: false };
+    const [, y, w, h] = best.bbox;
+    // Full body (tall box): the head is the top ~15%. Upper body only: the top ~35%.
+    const tall = Math.min(1, Math.max(0, (h / w - 1.2) / 1.3));
+    const head = my >= y - tol && (my - y) / h < 0.35 - 0.2 * tall;
+    return { person: true, hue: torsoHue(best.bbox, W, H), head };
   });
   queue = run.catch(() => {});
   return run;

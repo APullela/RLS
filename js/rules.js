@@ -12,7 +12,42 @@ export const COLORS = [
 export const MAX_PLAYERS = COLORS.length;
 export const HUE_TOLERANCE = 25;   // degrees of hue a shirt may differ from its colour
 export const STALE_MS = 12000;     // GPS fixes older than this are ignored
-export const COOLDOWN_MS = 600;    // minimum time between shots, enforced by the host
+
+/**
+ * Weapons. dmg is per hit at close range; it falls off linearly from range[0] to range[1]
+ * metres down to minDmg. spread widens (or narrows) the aim allowance in degrees.
+ */
+export const WEAPONS = {
+  rifle:   { name: 'Rifle',   dmg: 14, minDmg: 7,  range: [35, 90],   mag: 24, reloadMs: 2200, fireMs: 190,  auto: true,  spread: 0,   head: 1.8, zoom: 1.6, blurb: 'Full-auto all-rounder' },
+  smg:     { name: 'SMG',     dmg: 9,  minDmg: 3,  range: [15, 45],   mag: 32, reloadMs: 1700, fireMs: 105,  auto: true,  spread: 4,   head: 1.6, zoom: 1,   blurb: 'Sprays fast, short range' },
+  shotgun: { name: 'Shotgun', dmg: 48, minDmg: 4,  range: [8, 30],    mag: 6,  reloadMs: 2800, fireMs: 850,  auto: false, spread: 10,  head: 1.4, zoom: 1,   blurb: 'Brutal up close, forgiving aim' },
+  sniper:  { name: 'Sniper',  dmg: 70, minDmg: 50, range: [150, 400], mag: 4,  reloadMs: 3200, fireMs: 1400, auto: false, spread: -4,  head: 2.0, zoom: 3,   blurb: 'Scope, one-shot headshots' },
+  pistol:  { name: 'Pistol',  dmg: 22, minDmg: 9,  range: [20, 60],   mag: 12, reloadMs: 1400, fireMs: 300,  auto: false, spread: 2,   head: 2.0, zoom: 1,   blurb: 'Quick reload, steady' },
+};
+export const WEAPON_IDS = Object.keys(WEAPONS);
+export const DEFAULT_WEAPON = 'rifle';
+
+/** Damage of one hit from weapon w at dist metres. */
+export function damageAt(w, dist, head = false) {
+  const [near, far] = w.range;
+  const t = Math.min(1, Math.max(0, (dist - near) / (far - near)));
+  const base = w.dmg + (w.minDmg - w.dmg) * t;
+  return Math.max(1, Math.round(base * (head ? w.head : 1)));
+}
+
+export const MODES = {
+  elim: { name: 'Elimination',  blurb: 'One life. Last player standing wins.' },
+  dm:   { name: 'Deathmatch',   blurb: 'Respawn after 10 s. Most eliminations when time runs out wins.' },
+  br:   { name: 'Battle royale', blurb: 'One life, and a GPS zone that shrinks. Outside it you lose HP.' },
+};
+
+export const MEDKITS = 2;          // per life
+export const HEAL_MS = 3000;       // time to use a medkit
+export const HEAL_HP = 40;
+export const RESPAWN_MS = 10000;   // deathmatch
+export const PROTECT_MS = 5000;    // spawn protection after a respawn
+export const ZONE_DPS = 3;         // HP per second outside the zone
+export const UAV_MS = 15000;       // scan length earned by a 3-kill streak
 
 const RAD = Math.PI / 180;
 
@@ -57,9 +92,9 @@ export function distance(a, b) {
  * How far off (degrees) your aim may be from a player's GPS bearing and still count.
  * 15 degrees for compass error, plus the angle the GPS uncertainty covers at that range.
  */
-export function aimAllowance(dist, accA, accB) {
+export function aimAllowance(dist, accA, accB, spread = 0) {
   const err = Math.atan2((accA || 10) + (accB || 10), Math.max(dist, 1)) / RAD;
-  return Math.min(45, 15 + err);
+  return Math.max(8, Math.min(50, 15 + err + spread));
 }
 
 const miss = (reason) => ({ hit: false, reason });
@@ -71,7 +106,7 @@ const miss = (reason) => ({ hit: false, reason });
  *  - heading: compass direction the shooter's camera faced when they fired
  * players: [{ id, color, alive, connected, pos: { lat, lon, acc, t } }]
  */
-export function resolveShot({ shooter, heading, person, hue, players, now, staleMs = STALE_MS }) {
+export function resolveShot({ shooter, heading, person, hue, players, now, staleMs = STALE_MS, spread = 0 }) {
   if (!person) return miss('Nobody in your crosshair');
   if (typeof heading !== 'number' || !Number.isFinite(heading)) return miss('No compass reading');
   if (!shooter.pos || now - shooter.pos.t > staleMs) return miss('Waiting for your GPS');
@@ -83,7 +118,7 @@ export function resolveShot({ shooter, heading, person, hue, players, now, stale
       return {
         p, dist: d,
         diff: angDiff(heading, bearing(shooter.pos, p.pos)),
-        allow: aimAllowance(d, shooter.pos.acc, p.pos.acc),
+        allow: aimAllowance(d, shooter.pos.acc, p.pos.acc, spread),
       };
     })
     .filter(c => c.diff <= c.allow)
@@ -105,4 +140,12 @@ export function resolveShot({ shooter, heading, person, hue, players, now, stale
     return { hit: true, target: cands[0].p, dist: cands[0].dist, by: 'gps' };
   }
   return miss("Too close to call: couldn't read a shirt colour");
+}
+
+/** Zone radius at time now, shrinking linearly from r0 to r1 between t0 and t1. */
+export function zoneRadius(z, now) {
+  if (!z) return Infinity;
+  if (now <= z.t0) return z.r0;
+  if (now >= z.t1) return z.r1;
+  return z.r0 + (z.r1 - z.r0) * ((now - z.t0) / (z.t1 - z.t0));
 }
