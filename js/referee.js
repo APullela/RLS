@@ -27,8 +27,9 @@ const SETTINGS = {
 const STREAKS = { 2: 'Double kill', 3: 'Triple kill: scan unlocked', 4: 'Rampage', 5: 'Unstoppable' };
 
 export class Referee {
-  constructor({ hostId, send, broadcast, now = () => Date.now() }) {
+  constructor({ hostId, send, broadcast, now = () => Date.now(), practice = false }) {
     this.hostId = hostId;
+    this.practice = practice; // solo: any person in the crosshair counts as a target
     this.send = send;
     this.broadcast = broadcast;
     this.now = now;
@@ -98,6 +99,7 @@ export class Referee {
       drops: this.drops.map((d) => ({ id: d.id, lat: d.lat, lon: d.lon, until: d.until })),
       winner: this.winner,
       winnerTeam: this.winnerTeam,
+      practice: this.practice,
       serverNow: this.now(),
       // No positions: nobody's phone learns where the others are.
       players: this.list().map((p) => ({
@@ -217,14 +219,14 @@ export class Referee {
   start(now) {
     if (this.phase !== 'lobby') return;
     const ps = this.list();
-    if (ps.length < 2 || ps.some((q) => !q.ready)) return;
+    if (ps.length < (this.practice ? 1 : 2) || ps.some((q) => !q.ready)) return;
     if (this.teams && new Set(ps.map((q) => q.team)).size < 2) return;
     ps.forEach((q) => { this.freshLife(q); this.resetStats(q); this.sendKit(q); });
     this.winner = null;
     this.winnerTeam = null;
     this.phase = 'scatter';
     this.phaseEnds = now + this.settings.scatter * 1000;
-    this.endsAt = this.settings.mode === 'elim' ? 0 : this.phaseEnds + this.settings.minutes * 60000;
+    this.endsAt = this.settings.mode === 'elim' || this.practice ? 0 : this.phaseEnds + this.settings.minutes * 60000;
     this.zone = null;
     this.drops = [];
     this.nextDropAt = this.phaseEnds + DROP.firstMs;
@@ -284,6 +286,16 @@ export class Referee {
     shooter.stats.shots++;
     shooter.protectedUntil = 0; // shooting ends spawn protection
 
+    if (this.practice) {
+      // Solo: anyone the camera sees is a target; damage as if they were 20 m away.
+      if (msg.person !== true) return reply({ hit: false, reason: 'Nobody in your crosshair', ammo: shooter.ammo });
+      const head = msg.head === true;
+      shooter.stats.hits++;
+      if (head) shooter.stats.heads++;
+      const dmg = damageAt(w, 20, head);
+      shooter.stats.dmg += dmg;
+      return reply({ hit: true, target: 'Target', dmg, head, killed: false, dist: 20, ammo: shooter.ammo });
+    }
     const hue = Number.isFinite(msg.hue) ? msg.hue : null;
     let players = this.list();
     if (this.teams) {
@@ -312,14 +324,14 @@ export class Referee {
     shooter.stats.hits++;
     if (head) shooter.stats.heads++;
     shooter.stats.longest = Math.max(shooter.stats.longest, Math.round(r.dist));
-    const { dmg, killed } = this.damage(target, shooter, damageAt(w, r.dist, head), w.name, now, { head });
+    const { dmg, killed } = this.damage(target, shooter, damageAt(w, r.dist, head), w.name, now, { head, dist: Math.round(r.dist) });
     reply({ hit: true, target: target.name, dmg, head, killed, dist: Math.round(r.dist), ammo: shooter.ammo });
     this.checkEnd(now);
     this.push();
   }
 
   /** Apply damage from an attacker (a player, or null for the zone). Returns what was dealt. */
-  damage(target, attacker, amount, cause, now, { head = false, zone = false, from } = {}) {
+  damage(target, attacker, amount, cause, now, { head = false, zone = false, from, dist } = {}) {
     if (target.armor > 0 && !zone) {
       const soaked = Math.min(target.armor, Math.round(amount / 2));
       target.armor -= soaked;
@@ -331,7 +343,7 @@ export class Referee {
     if (target.healUntil) { target.healUntil = 0; this.sendKit(target); } // damage cancels healing
     if (attacker && attacker !== target) attacker.stats.dmg += dmg;
     const dir = from !== undefined ? from : target.pos && attacker?.pos && attacker !== target ? bearing(target.pos, attacker.pos) : null;
-    this.send(target.id, { t: 'hurt', by: zone ? 'the zone' : attacker === target ? 'your own grenade' : attacker?.name, dmg, hp: target.hp, head, from: dir, zone, cause });
+    this.send(target.id, { t: 'hurt', by: zone ? 'the zone' : attacker === target ? 'your own grenade' : attacker?.name, dmg, hp: target.hp, head, from: dir, zone, cause, dist });
     const killed = target.hp <= 0;
     if (killed) this.kill(target, attacker === target ? null : attacker, { name: cause }, head, now);
     this.dirty = true;
@@ -424,6 +436,7 @@ export class Referee {
   }
 
   checkEnd(now) {
+    if (this.practice) return; // practice runs until the player leaves
     if (this.phase !== 'playing' && this.phase !== 'scatter') return;
     const connected = this.list().filter((p) => p.connected || p.goneSince);
     let over = false;

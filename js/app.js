@@ -3,7 +3,7 @@ import { Referee, SETTINGS, TIMEOUT_MS, TEAMS } from './referee.js';
 import { sensors, compassLabel } from './sensors.js';
 import { analyzeFrame } from './vision.js';
 import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint } from './permissions.js';
-import { Net, cleanCode } from './net.js';
+import { Net, LocalNet, cleanCode } from './net.js';
 import { sfx, unlockAudio, audio, setSound } from './sound.js';
 
 const $ = (s) => document.querySelector(s);
@@ -118,6 +118,22 @@ $('#hostBtn').addEventListener('click', async () => {
   } catch (e) {
     setMsg($('#homeMsg'), e.message, true);
   } finally { setBusy(false); }
+});
+
+$('#practiceBtn').addEventListener('click', () => {
+  if (!window.cocoSsd) { libsMissing(); return; }
+  startPermissions(video);
+  unlockAudio();
+  me.name = $('#name').value.trim().slice(0, 16) || 'You';
+  net = new LocalNet(handlers);
+  me.id = net.id;
+  ref = new Referee({ hostId: net.id, practice: true, send: (id, m) => net.sendTo(id, m), broadcast: (m) => net.broadcast(m) });
+  ref.settings.scatter = 10;
+  setInterval(() => ref.tick(), 250);
+  document.body.classList.add('practice');
+  ref.handle(me.id, { t: 'join', name: me.name, weapon: me.weapon });
+  if (perm.allOk) ref.handle(me.id, { t: 'ready', ok: true });
+  enterLobby('SOLO');
 });
 
 $('#joinBtn').addEventListener('click', join);
@@ -335,7 +351,10 @@ function renderLobby() {
       <span class="pstate ${p.ready ? 'ok' : ''}">${p.ready ? 'Ready' : 'Setting up'}</span>
     </li>`).join('');
 
-  if (net.isHost) {
+  if (view.practice) {
+    $('#startBtn').disabled = !m?.ready;
+    setMsg($('#lobbyMsg'), m?.ready ? 'Practice: anyone in your crosshair counts as a target. Tap Start.' : 'Finishing setup…');
+  } else if (net.isHost) {
     const notReady = players.filter((p) => !p.ready).length;
     const oneTeam = teams && new Set(players.map((p) => p.team)).size < 2;
     $('#startBtn').disabled = players.length < 2 || notReady > 0 || oneTeam;
@@ -558,6 +577,25 @@ async function runLockLoop() {
   lockLoop = false;
 }
 
+/* ================= menu and tips ================= */
+
+$('#menuBtn').addEventListener('click', () => {
+  trigger = false;
+  $('#menuSound').checked = audio.on;
+  $('#menu').classList.remove('hidden');
+});
+$('#menuResume').addEventListener('click', () => $('#menu').classList.add('hidden'));
+$('#menuSound').addEventListener('change', (e) => { setSound(e.target.checked); $('#soundToggle').checked = e.target.checked; });
+$('#menuHelp').addEventListener('click', () => { $('#menu').classList.add('hidden'); $('#tips').classList.remove('hidden'); });
+$('#menuLeave').addEventListener('click', () => {
+  if (view?.phase === 'playing' && !view.practice && !confirm('Leave the game? You will be out of this round.')) return;
+  leave();
+});
+$('#tipsOk').addEventListener('click', () => {
+  $('#tips').classList.add('hidden');
+  localStorage.setItem('camtag-tips', '1');
+});
+
 /* ================= HUD ================= */
 
 function renderAmmo() {
@@ -708,7 +746,11 @@ function hudFrame() {
     fireBtn.classList.add('locked');
   } else {
     fireBtn.classList.toggle('locked', !canShoot());
-    if (view.endsAt && view.phase === 'playing') {
+    if (view.practice) {
+      const st = mine()?.stats;
+      pill.textContent = `PRACTICE · ${st?.hits || 0}/${st?.shots || 0}`;
+      pill.classList.remove('hot');
+    } else if (view.endsAt && view.phase === 'playing') {
       const s = Math.max(0, Math.round((view.endsAt - hostNow()) / 1000));
       pill.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${view.settings.mode === 'br' ? ` · ${alive} left` : ''}`;
       pill.classList.toggle('hot', s <= 30);
@@ -847,7 +889,10 @@ function onServerMsg(msg) {
         if (zoom > 1) setZoom(1);
       } else {
         if (aimTesting) $('#atClose').click();
-        if (document.body.dataset.screen !== 'game') { show('game'); runLockLoop(); renderAmmo(); }
+        if (document.body.dataset.screen !== 'game') {
+          show('game'); runLockLoop(); renderAmmo();
+          if (!localStorage.getItem('camtag-tips')) $('#tips').classList.remove('hidden');
+        }
         if (prev === 'lobby' && msg.phase === 'scatter') { vibrate([60, 40, 60]); sfx.beep(); }
         if (prev !== 'over' && msg.phase === 'over') {
           const won = msg.settings.teams === 2 ? msg.winnerTeam === mine()?.team : msg.winner === me.id;
@@ -897,7 +942,8 @@ function onServerMsg(msg) {
       f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
       if (!msg.zone) damageArc(msg.from);
       const how = msg.cause === 'Grenade' ? (msg.by === 'your own grenade' ? 'your own grenade' : `${msg.by}'s grenade`) : msg.by;
-      if (msg.hp <= 0) $('#deadBy').textContent = msg.zone ? 'Caught outside the zone.' : `Taken out by ${how}${msg.head ? ' (headshot)' : ''}.`;
+      const detail = [msg.cause && msg.cause !== 'Grenade' && msg.cause !== 'Zone' ? msg.cause : '', msg.dist ? `${msg.dist} m` : '', msg.head ? 'headshot' : ''].filter(Boolean).join(' · ');
+      if (msg.hp <= 0) $('#deadBy').textContent = msg.zone ? 'Caught outside the zone.' : `Taken out by ${how}${detail ? ` · ${detail}` : ''}`;
       else if (!msg.zone) addFeed(`${how} hit you${msg.head ? ' in the head' : ''} −${msg.dmg}`);
       break;
     }

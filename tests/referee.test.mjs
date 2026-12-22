@@ -295,4 +295,26 @@ const north = { heading: 0, person: true, hue: null };
   assert.equal(g.p('A').hp, 100 - 35);
 }
 
+// Practice: one player, any detected person is a target, nothing ends the round
+{
+  let t = 5_000_000;
+  const out = [];
+  const ref = new Referee({ hostId: 'me', practice: true, now: () => t, send: (id, m) => out.push(m), broadcast: (m) => out.push(m) });
+  ref.handle('me', { t: 'join', name: 'Solo', weapon: 'pistol' });
+  ref.handle('me', { t: 'ready', ok: true });
+  ref.handle('me', { t: 'start' });
+  assert.equal(ref.phase, 'scatter', 'practice starts alone');
+  t += 30000; ref.tick();
+  assert.equal(ref.phase, 'playing');
+  ref.handle('me', { t: 'shot', heading: 0, person: true, head: true });
+  const r = out.filter((m) => m.t === 'shot').at(-1);
+  assert.equal(r.hit, true);
+  assert.equal(r.dmg, damageAt(WEAPONS.pistol, 20, true));
+  t += 1000;
+  ref.handle('me', { t: 'shot', heading: 0, person: false });
+  assert.equal(out.filter((m) => m.t === 'shot').at(-1).hit, false);
+  t += 60000; ref.tick();
+  assert.equal(ref.phase, 'playing', 'practice keeps going');
+}
+
 console.log('all referee tests passed');

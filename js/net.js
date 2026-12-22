@@ -113,3 +113,20 @@ function friendly(e) {
   if (e.type === 'browser-incompatible') return 'This browser does not support peer-to-peer games.';
   return e.message || String(e.type || e);
 }
+
+/** Practice: the referee runs on this phone with no network at all. */
+export class LocalNet {
+  constructor(handlers) {
+    this.h = handlers;
+    this.isHost = true;
+    this.id = 'me';
+    this.code = 'SOLO';
+    this.conns = new Map();
+  }
+
+  toHost(msg) { this.h.onHostMsg(this.id, msg); }
+  sendTo(id, msg) { if (id === this.id) this.h.onServerMsg(msg); }
+  broadcast(msg) { this.h.onServerMsg(msg); }
+  kick() {}
+  destroy() {}
+}

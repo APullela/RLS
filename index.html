@@ -39,6 +39,7 @@
         <input id="codeIn" placeholder="CODE" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
         <button id="joinBtn">Join</button>
       </div>
+      <button id="practiceBtn" class="ghost">Practice solo</button>
       <p id="homeMsg" class="msg" role="status"></p>
       <div id="inAppWarn" class="warn" hidden>
         <strong>Open this in Safari or Chrome.</strong>
@@ -73,7 +74,7 @@
       <div class="code-box">
         <span>Join code</span>
         <strong id="codeOut">-----</strong>
-        <button id="shareBtn" class="ghost small">Share invite link</button>
+        <button id="shareBtn" class="ghost small not-practice">Share invite link</button>
       </div>
 
       <div class="step">
@@ -87,14 +88,18 @@
       <h2>Loadout</h2>
       <div id="weaponPick" class="weapons"></div>
 
-      <h2>Your colour: <span id="myColorName"></span></h2>
-      <p class="hint">Wear something this colour on your chest. Plain and bright works best.</p>
-      <div id="colorPick"></div>
+      <div class="not-practice">
+        <h2>Your colour: <span id="myColorName"></span></h2>
+        <p class="hint">Wear something this colour on your chest. Plain and bright works best.</p>
+        <div id="colorPick"></div>
+      </div>
 
-      <h2>Game</h2>
-      <div id="settingsBox" class="settings"></div>
+      <div class="not-practice">
+        <h2>Game</h2>
+        <div id="settingsBox" class="settings"></div>
+      </div>
 
-      <h2>Squad <span id="squadCount" class="hint"></span></h2>
+      <h2 class="not-practice">Squad <span id="squadCount" class="hint"></span></h2>
       <ul id="playerList" class="plist"></ul>
       <button id="teamBtn" class="small" hidden>Switch team</button>
 
@@ -140,6 +145,7 @@
           <span id="hpText">100</span>
         </div>
         <span id="modePill" class="pill"></span>
+        <button id="menuBtn" class="menu-btn" aria-label="Menu">☰</button>
       </div>
       <div id="tape"><div id="tapeStrip"></div><div id="tapeMarks"></div><i class="tape-center"></i></div>
     </div>
@@ -180,6 +186,34 @@
           <small>RELOAD</small>
           <i class="ring" id="reloadRing"></i>
         </button>
+      </div>
+    </div>
+
+    <div id="menu" class="overlay hidden">
+      <div class="over-inner">
+        <p class="kicker">The round keeps running</p>
+        <h2>Menu</h2>
+        <button id="menuResume" class="primary big">Resume</button>
+        <button id="menuHelp">Controls</button>
+        <label class="toggle center-row"><input type="checkbox" id="menuSound"> <span>Sound</span></label>
+        <button id="menuLeave" class="ghost">Leave game</button>
+      </div>
+    </div>
+
+    <div id="tips" class="overlay hidden">
+      <div class="over-inner">
+        <p class="kicker">Controls</p>
+        <h2>Quick guide</h2>
+        <ul class="tips">
+          <li><b>FIRE</b> Tap to shoot. Hold for rifle and SMG auto-fire. Crosshair turns red on a person, orange on a head.</li>
+          <li><b>Reload</b> Tap the ammo circle. Empty mags reload on their own.</li>
+          <li><b>Medkit</b> Heals 40 HP over 3 s. Getting hit cancels it.</li>
+          <li><b>Grenade</b> Hold to charge the distance (8–40 m), release to throw where you face.</li>
+          <li><b>Scope</b> Zooms in for rifle and sniper.</li>
+          <li><b>Compass</b> Red ticks are enemies from a scan, green are supply crates, blue is the zone.</li>
+          <li><b>Arcs</b> A red arc around the crosshair shows where a hit came from.</li>
+        </ul>
+        <button id="tipsOk" class="primary big">Got it</button>
       </div>
     </div>
 

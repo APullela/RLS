@@ -528,3 +528,12 @@ body.aimtest #lobby { visibility: hidden; }
 #armorFill { height: 100%; width: 0; background: linear-gradient(90deg, #0a84ff, #64d2ff); transition: width 0.2s; }
 #tapeMarks b.drop { --c: #30d158; border-bottom-color: #30d158; }
 #banner.drop { color: var(--ok); }
+
+/* menu, tips, practice */
+.menu-btn { width: 36px; height: 30px; padding: 0; border-radius: 8px; font-size: 16px; background: rgba(0,0,0,0.55); flex: none; }
+.center-row { justify-content: center; padding: 8px; }
+.tips { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; text-align: left; font-size: 14px; color: #d0d5db; }
+.tips li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.tips b { display: block; color: #fff; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 2px; }
+#practiceBtn { align-self: center; }
+body.practice .not-practice { display: none !important; }
