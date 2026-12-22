@@ -144,6 +144,7 @@ export const sfx = {
   alarm: () => [0, 0.15, 0.3].forEach((d) => tone({ freq: 1500, dur: 0.07, type: 'square', vol: 0.12, delay: d })),
   drop: () => [523, 784, 1046].forEach((f, i) => tone({ freq: f, dur: 0.18, type: 'triangle', vol: 0.15, delay: i * 0.12 })),
   loot: () => { noise({ dur: 0.08, vol: 0.3, freq: 2000, type: 'bandpass', q: 2 }); [880, 1175, 1568].forEach((f, i) => tone({ freq: f, dur: 0.1, type: 'square', vol: 0.1, delay: 0.05 + i * 0.07 })); },
+  tick: () => tone({ freq: 1760, dur: 0.035, type: 'sine', vol: 0.07 }),
   medal: () => [1047, 1319, 1568].forEach((f, i) => tone({ freq: f, dur: 0.09, type: 'triangle', vol: 0.16, delay: 0.25 + i * 0.06 })),
   wanted: () => [440, 330].forEach((f, i) => tone({ freq: f, dur: 0.12, type: 'sawtooth', vol: 0.07, delay: i * 0.14 })),
   streak: () => [659, 784, 988, 1319].forEach((f, i) => tone({ freq: f, dur: 0.14, type: 'square', vol: 0.12, delay: i * 0.07 })),

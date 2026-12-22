@@ -45,6 +45,27 @@ const myWeaponId = () => mine()?.weapon || me.weapon;
 const myWeapon = () => WEAPONS[myWeaponId()];
 const vibrate = (p) => navigator.vibrate?.(p);
 const respawnMode = () => ['dm', 'gun', 'hill'].includes(view?.settings.mode);
+// King of the hill: a soft tick for each second scored, and the announcer near the end.
+let lastHill = null;
+function hillCallouts() {
+  const hs = view.phase === 'playing' ? hillStatus() : null;
+  if (!hs) { lastHill = null; return; }
+  const was = lastHill;
+  lastHill = { score: hs.score, rival: hs.rival };
+  if (!was) return;
+  const toGo = hs.target - hs.score, rivalToGo = hs.target - hs.rival;
+  if (hs.score > was.score) {
+    sfx.tick();
+    if (toGo === 10) { say('Ten seconds to win'); banner('10 s to win', 'streak', 'Hold on', 1400); }
+    else if (hs.score === Math.floor(hs.target / 2)) say('Halfway');
+  }
+  if (hs.rival > was.rival && rivalToGo === 10) {
+    say(view.settings.teams === 2 ? 'Enemy team close to winning' : 'Enemy close to winning');
+    banner('Rival 10 s from winning', '', 'Get on the hill and contest it', 1800);
+    vibrate([80, 60, 80]);
+  }
+}
+
 /** King of the hill: this player's score (their team's, in a team game) and whether they hold it now. */
 function hillStatus(m = mine()) {
   const hl = view?.hill;
@@ -1619,12 +1640,13 @@ function renderResults() {
     const top = [...players].sort((a, b) => score(b) - score(a))[0];
     return top && score(top) >= min ? top : null;
   };
-  const AWARD_ICON = { Sharpshooter: 'crosshair', Headhunter: 'skull', 'Long shot': 'target', 'Most damage': 'bolt' };
+  const AWARD_ICON = { Sharpshooter: 'crosshair', Headhunter: 'skull', 'Long shot': 'target', 'Most damage': 'bolt', 'Bounty hunter': 'trophy' };
   const awards = [
     ['Sharpshooter', best((p) => (p.stats.shots >= 5 ? acc(p) : 0)), (p) => `${acc(p)}% accuracy`],
     ['Headhunter', best((p) => p.stats.heads), (p) => `${p.stats.heads} headshots`],
     ['Long shot', best((p) => p.stats.longest), (p) => `${p.stats.longest} m hit`],
     ['Most damage', best((p) => p.stats.dmg), (p) => `${p.stats.dmg} damage`],
+    ['Bounty hunter', best((p) => p.stats.bounties || 0), (p) => `${p.stats.bounties} bount${p.stats.bounties === 1 ? 'y' : 'ies'} claimed`],
   ].filter(([, p]) => p);
   $('#awards').innerHTML = awards.map(([title, p, fmt]) => `<div class="award"><i>${icon(AWARD_ICON[title])}</i><div><b>${title}</b><span>${esc(p.name)}</span> <span class="hint">${fmt(p)}</span></div></div>`).join('');
   renderMyTags();
@@ -1668,6 +1690,7 @@ function onServerMsg(msg) {
           trigger = false;
           if (zoom > 1) setZoom(1);
         }
+        hillCallouts();
         renderGame();
       }
       break;

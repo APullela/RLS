@@ -764,6 +764,7 @@ const north = { heading: 0, person: true, hue: null };
   g.ref.handle('B', { t: 'shot', heading: 270, person: true, hue: null, head: true });
   assert.equal(g.p('H').alive, false);
   assert.deepEqual(g.last('B', 'medals').list, ['Bounty claimed', 'Headshot']);
+  assert.equal(g.p('B').stats.bounties, 1, 'counted for the Bounty hunter award');
   assert.equal(g.p('B').hp, 75, 'heals 25');
   assert.equal(g.p('B').ammo, WEAPONS.sniper.mag, 'full magazine');
   assert.ok((g.inbox.get('A') || []).some((m) => m.t === 'feed' && /B claimed the bounty on H/.test(m.text)));

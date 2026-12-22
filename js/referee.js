@@ -105,7 +105,7 @@ export class Referee {
   }
 
   resetStats(p) {
-    p.stats = { shots: 0, hits: 0, heads: 0, dmg: 0, kills: 0, deaths: 0, longest: 0, hill: 0 };
+    p.stats = { shots: 0, hits: 0, heads: 0, dmg: 0, kills: 0, deaths: 0, longest: 0, hill: 0, bounties: 0 };
     p.lastKilledBy = null;
     p.uavUntil = 0;
     p.protectedUntil = 0;
@@ -575,6 +575,7 @@ export class Referee {
     const list = [];
     if (bounty) {
       list.push('Bounty claimed');
+      killer.stats.bounties = (killer.stats.bounties || 0) + 1;
       if (killer.alive) {
         killer.hp = Math.min(this.settings.hp, killer.hp + BOUNTY_HP);
         killer.ammo = this.weapon(killer).mag;
