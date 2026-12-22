@@ -10,15 +10,19 @@ const LABELS = { camera: 'Camera', location: 'Location', compass: 'Compass', mod
 export const perm = {
   status: Object.fromEntries(CHECKS.map((k) => [k, { state: 'idle', note: '' }])),
   onChange: null,
-  /** Something is blocked that the browser only lets go of when the page reloads. */
-  needsReload: false,
+  /** Failing checks that only a reload can clear: the browser keeps its "no" until then. */
+  reloadOnly: new Set(),
+  get needsReload() { return CHECKS.some((k) => this.status[k].state === 'fail' && this.reloadOnly.has(k)); },
+  /** Some failing check could still clear by asking again without a reload. */
+  get canAskAgain() { return CHECKS.some((k) => this.status[k].state === 'fail' && !this.reloadOnly.has(k)); },
   get allOk() { return CHECKS.every((k) => this.status[k].state === 'ok'); },
   get anyFailed() { return CHECKS.some((k) => this.status[k].state === 'fail'); },
   label: (k) => LABELS[k],
 };
 
-function set(k, state, note = '') {
+function set(k, state, note = '', reloadOnly = false) {
   perm.status[k] = { state, note };
+  if (reloadOnly) perm.reloadOnly.add(k); else perm.reloadOnly.delete(k);
   perm.onChange?.();
 }
 
@@ -140,11 +144,10 @@ async function doCompass() {
   } catch (e) {
     // Asked without a tap (straight after a reload): iPhones only show this prompt from a tap.
     if (e?.name === 'NotAllowedError' || /gesture/i.test(e?.message || '')) { set('compass', 'fail', 'Tap Ask again to turn on the compass.'); return; }
-    if (isIOS) perm.needsReload = true;
     set('compass', 'fail', !isIOS ? blockedHint('Motion sensors')
       : reloadedFor.includes('compass')
         ? 'Still refused. Close Safari fully (swipe it away from the app switcher), open this page again and tap Allow when it asks.'
-        : 'Motion & Orientation was refused. Tap Reload and ask again, then Allow. If Safari does not ask, close Safari fully (swipe it away), reopen this page and tap Allow.');
+        : 'Motion & Orientation was refused. Tap Reload and ask again, then Allow. If Safari does not ask, close Safari fully (swipe it away), reopen this page and tap Allow.', isIOS);
     return;
   }
   if (!compassStarted) { startCompass(); compassStarted = true; }
@@ -167,6 +170,8 @@ async function doCamera(retry = false) {
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
       });
+      // iPhones can end the camera while Safari is in the background: open it again.
+      video.srcObject.getVideoTracks()[0]?.addEventListener('ended', () => ensureCamera());
     }
     await video.play().catch(() => {});
     set('camera', 'ok');
@@ -174,12 +179,12 @@ async function doCamera(retry = false) {
     const n = e?.name;
     if (n === 'NotAllowedError' || n === 'SecurityError') {
       const site = await siteSetting('camera');
-      if (retry || iosSafari || site === 'granted' || reloadedFor.includes('camera')) perm.needsReload = true;
+      const reload = retry || iosSafari || site === 'granted' || reloadedFor.includes('camera');
       // Safari can refuse a page until it reloads even once the site is allowed, so only elsewhere
       // does "allowed but refused" mean the phone's own setting.
-      if (reloadedFor.includes('camera')) set('camera', 'fail', afterReloadHint('Camera'));
-      else if (site === 'granted' && !iosSafari) set('camera', 'fail', deviceHint('Camera'));
-      else set('camera', 'fail', blockedHint('Camera', retry));
+      if (reloadedFor.includes('camera')) set('camera', 'fail', afterReloadHint('Camera'), reload);
+      else if (site === 'granted' && !iosSafari) set('camera', 'fail', deviceHint('Camera'), reload);
+      else set('camera', 'fail', blockedHint('Camera', retry), reload);
     }
     else if (n === 'NotReadableError') set('camera', 'fail', 'The camera is busy. Close other apps using it, then tap Ask again.');
     else if (n === 'NotFoundError' || n === 'OverconstrainedError') set('camera', 'fail', 'No usable camera found.');
@@ -187,14 +192,31 @@ async function doCamera(retry = false) {
   }
 }
 
-/** Lets go of the back camera: most phones run one camera at a time. */
-export function stopCamera() {
+let cameraLent = false; // the shirt scan has the camera
+let reopening = null;
+function releaseCamera() {
   try { video?.srcObject?.getTracks().forEach((t) => t.stop()); } catch { /* already gone */ }
   if (video) video.srcObject = null;
 }
-/** Opens the back camera again after the front one had it. */
-export function restartCamera() {
-  return video && !video.srcObject ? doCamera() : Promise.resolve();
+function reopenCamera() {
+  reopening ??= (async () => { releaseCamera(); await doCamera(); })().finally(() => { reopening = null; });
+  return reopening;
+}
+/** Lends the camera to the shirt scan: most phones run one camera at a time. */
+export function lendCamera() { cameraLent = true; releaseCamera(); }
+/** Takes the back camera back after the shirt scan. */
+export function restartCamera() { cameraLent = false; return reopenCamera(); }
+
+/**
+ * Keeps the camera picture live. iPhones leave it paused when it started out of sight, pause it
+ * when Safari goes to the background, and can end it there: play it again, or open it again.
+ * `deep` also reopens a camera still interrupted (muted) a moment after coming back.
+ */
+export function ensureCamera(deep = false) {
+  if (!video || cameraLent || reopening || perm.status.camera.state !== 'ok' || document.visibilityState !== 'visible') return;
+  const track = video.srcObject?.getVideoTracks?.()[0];
+  if (!track || track.readyState === 'ended' || (deep && track.muted)) { reopenCamera(); return; }
+  if (video.paused) video.play().catch(() => {});
 }
 
 let locRun = 0;        // each attempt at location replaces the one before
@@ -268,8 +290,7 @@ async function doLocation(retry = false) {
       set('location', 'fail', deviceHint('Location'));
       return;
     }
-    if (retry) perm.needsReload = true;
-    set('location', 'fail', reloadedFor.includes('location') ? afterReloadHint('Location') : blockedHint('Location', retry));
+    set('location', 'fail', reloadedFor.includes('location') ? afterReloadHint('Location') : blockedHint('Location', retry), retry);
     return;
   }
   if (sensors.pos?.t >= t0) { set('location', 'ok'); return; }
@@ -282,16 +303,32 @@ async function doLocation(retry = false) {
 }
 
 async function doModel() {
-  set('model', 'wait', 'Downloading (about 18 MB)…');
-  try { await loadModel(); set('model', 'ok'); }
-  catch { set('model', 'fail', 'Download failed. Check your connection, then tap Ask again.'); }
+  const say = (kind, pct) => set('model', 'wait',
+    kind === 'download' ? `Downloading ${pct}% of 18 MB` : kind === 'saved' ? 'Loading the saved copy…' : kind === 'warm' ? 'Getting ready…' : kind);
+  say('Starting…');
+  let last = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try { await loadModel(say); set('model', 'ok'); return; }
+    catch (e) {
+      last = e;
+      if (attempt < 3) { say(`Interrupted, trying again (${attempt + 1} of 3)…`); await sleep(1500 * attempt); }
+    }
+  }
+  const why = String(last?.message || last || '');
+  set('model', 'fail', /fetch|network|load failed|request|offline|timed? ?out|abort/i.test(why)
+    ? "Couldn't download the aiming model (18 MB, once only). Check your connection (Wi-Fi helps), then tap Ask again."
+    : `The aiming model couldn't start on this phone (${why.slice(0, 90)}). Close other tabs, then tap Ask again.`);
 }
 
 /* Coming back from the Settings app, or changing the setting from the browser's menu,
    retries a blocked check by itself, so the player doesn't have to find Ask again. */
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && video && perm.status.location.state === 'fail') doLocation(true);
+  if (document.visibilityState !== 'visible' || !video) return;
+  if (perm.status.location.state === 'fail') doLocation(true);
+  ensureCamera();
+  setTimeout(() => ensureCamera(true), 1500);
 });
+addEventListener('pageshow', () => ensureCamera(true));
 for (const name of ['geolocation', 'camera']) {
   navigator.permissions?.query({ name }).then((st) => {
     st.addEventListener('change', () => {

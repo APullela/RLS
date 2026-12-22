@@ -60,7 +60,6 @@ button, input, select { font: inherit; color: inherit; }
   width: 100%; height: 100%; object-fit: cover;
   transform-origin: 50% 50%; transition: transform 0.18s ease-out;
 }
-body[data-screen="home"] #camWrap { visibility: hidden; }
 #cam { transform: scale(var(--zoom, 1)); }
 #cam.snap { transition: none; }
 body.shake #camWrap { animation: shake 0.12s; }
@@ -352,6 +351,7 @@ body.practice .tk-main { align-items: center; }
 .perm.ok .pi { color: #06210d; background: var(--ok); }
 .perm.wait .pi { color: var(--warn); animation: blink 1s infinite; }
 .perm .pn { display: none; }
+.perm.wait[data-k="model"] .pn { display: block; font: 500 11px/1.3 var(--mono); letter-spacing: 0; color: var(--muted); }
 .perm.fail { border-color: rgba(255, 69, 58, 0.6); grid-column: 1 / -1; flex-direction: row; text-align: left; flex-wrap: wrap; padding: 10px 12px; font-size: 13px; }
 .perm.fail .pi { color: #fff; background: var(--accent); }
 .perm.fail .pn { display: block; flex-basis: 100%; font-family: system-ui, sans-serif; font-weight: 500; letter-spacing: 0; color: #ff9d95; }

@@ -6,11 +6,66 @@ const canvas = document.createElement('canvas');
 const ctx = canvas.getContext('2d', { willReadFrequently: true });
 let queue = Promise.resolve();
 
-/** Starts (or joins) the one model download; safe to call early and often. */
-export function loadModel() {
-  loading ??= window.cocoSsd.load({ base: 'lite_mobilenet_v2' })
-    .then((m) => (model = m))
-    .catch((e) => { loading = null; throw e; });
+const MODEL_URL = 'https://storage.googleapis.com/tfjs-models/savedmodel/ssdlite_mobilenet_v2/model.json';
+const MODEL_BYTES = 18561843; // model.json and its five weight files
+const SAVED_MODEL = 'indexeddb://camtag-aim-ssdlite-v1';
+const listeners = new Set();
+const tell = (kind, pct) => listeners.forEach((f) => f(kind, pct));
+
+/**
+ * Starts (or joins) the one model load; safe to call early and often. The first visit downloads
+ * about 18 MB, reporting progress to `step(kind, percent)`, and keeps a copy on the phone so later
+ * visits skip the download. kind: 'saved' (loading that copy), 'download', 'warm' (getting ready).
+ */
+export function loadModel(step) {
+  if (step) listeners.add(step);
+  loading ??= (async () => {
+    const tf = window.tf;
+    let graph = null, saved = false;
+    try { saved = SAVED_MODEL in await tf.io.listModels(); } catch { /* storage unavailable */ }
+    if (saved) {
+      tell('saved');
+      try { graph = await tf.loadGraphModel(SAVED_MODEL); } catch { saved = false; /* unreadable: download */ }
+    }
+    if (!graph) {
+      let got = 0, shown = -1;
+      // Count the bytes as they arrive, so a slow download shows it is moving.
+      const counting = async (url, init) => {
+        const res = await fetch(url, init);
+        if (!res.ok || !res.body?.getReader) return res;
+        const reader = res.body.getReader();
+        return new Response(new ReadableStream({
+          async pull(ctl) {
+            const { done, value } = await reader.read();
+            if (done) { ctl.close(); return; }
+            got += value.byteLength;
+            const pct = Math.min(99, Math.floor(got / MODEL_BYTES * 100));
+            if (pct !== shown) { shown = pct; tell('download', pct); }
+            ctl.enqueue(value);
+          },
+          cancel: (why) => reader.cancel(why),
+        }), { status: res.status, statusText: res.statusText, headers: res.headers });
+      };
+      tell('download', 0);
+      graph = await tf.loadGraphModel(MODEL_URL, { fetchFunc: counting });
+      graph.save(SAVED_MODEL).catch(() => { /* no room, or private browsing: download next time */ });
+    }
+    // Run it once on a blank picture, as the library does: the first run sets the graphics up.
+    tell('warm');
+    try {
+      const zeros = tf.zeros([1, 300, 300, 3], 'int32');
+      const out = await graph.executeAsync(zeros);
+      await Promise.all(out.map((t) => t.data()));
+      out.forEach((t) => t.dispose());
+      zeros.dispose();
+    } catch (e) {
+      if (saved) await tf.io.removeModel(SAVED_MODEL).catch(() => {}); // a bad copy: download afresh
+      throw e;
+    }
+    const det = new window.cocoSsd.ObjectDetection('lite_mobilenet_v2');
+    det.model = graph;
+    return (model = det);
+  })().catch((e) => { loading = null; throw e; }).finally(() => listeners.clear());
   return loading;
 }
 

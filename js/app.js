@@ -2,7 +2,7 @@ import { COLORS, PRESETS, colorOf, colorClash, angDiff, WEAPONS, WEAPON_IDS, DEF
 import { Referee, SETTINGS, TIMEOUT_MS, TEAMS } from './referee.js';
 import { sensors, compassLabel } from './sensors.js';
 import { analyzeFrame, shirtHue } from './vision.js';
-import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint, noteReload, stopCamera, restartCamera } from './permissions.js';
+import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint, noteReload, lendCamera, restartCamera, ensureCamera } from './permissions.js';
 import { Net, LocalNet, cleanCode } from './net.js';
 import { sfx, unlockAudio, audio, setSound, voice, setVoice, say } from './sound.js';
 import { paintIcons, weaponSvg, icon, topoDataUrl } from './art.js';
@@ -86,7 +86,12 @@ function show(id) {
   document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('active', s.id === id));
   document.body.dataset.screen = id;
   if (id !== 'game' && zoom > 1) setZoom(1); // never leave the camera zoomed in behind a menu
+  if (id === 'game') ensureCamera();
 }
+// iPhones can leave the camera picture paused (black) or stop it; any tap may start it again, and
+// the game checks it every couple of seconds.
+document.addEventListener('pointerdown', () => { if (document.body.dataset.screen !== 'home') ensureCamera(); }, { capture: true, passive: true });
+setInterval(() => { if (document.body.dataset.screen === 'game' || document.body.classList.contains('aimtest')) ensureCamera(); }, 2000);
 
 function setMsg(el, text, bad = false) {
   el.textContent = text || '';
@@ -273,7 +278,27 @@ async function join() {
 
 /* ================= permissions ================= */
 
-$('#permRetry').addEventListener('click', () => { unlockAudio(); startPermissions(video, true); });
+// Ask again: show that it asked, and say plainly when nothing changed.
+let askNote = '';
+$('#permRetry').addEventListener('click', () => {
+  unlockAudio();
+  const before = CHECKS.filter((k) => perm.status[k].state === 'fail');
+  askNote = '';
+  startPermissions(video, true);
+  const b = $('#permRetry');
+  b.disabled = true;
+  b.textContent = 'Asking…';
+  setTimeout(() => {
+    b.disabled = false;
+    b.textContent = 'Ask again';
+    const still = before.filter((k) => perm.status[k].state === 'fail').map((k) => perm.label(k));
+    if (still.length) {
+      const names = still.length > 1 ? `${still.slice(0, -1).join(', ')} and ${still.at(-1)} are` : `${still[0]} is`;
+      askNote = `Asked again just now: ${names} still refused. A setting is still saying no; follow the steps above.`;
+      renderPerms();
+    }
+  }, 900);
+});
 // Some browsers hold on to a "no" until the page reloads. Reload, come straight back to the same
 // place and ask again there: a player rejoins the same code; a host's game closes and a new one
 // opens, so check before closing it on anyone.
@@ -318,14 +343,16 @@ const ICON = { idle: '○', wait: '•', ok: '✓', fail: '✕' };
 function renderPerms() {
   $('#permList').innerHTML = CHECKS.map((k) => {
     const s = perm.status[k];
-    return `<li class="perm ${s.state}"><span class="pi">${ICON[s.state]}</span><span class="pl">${perm.label(k)}</span>${s.note ? `<span class="pn">${esc(s.note)}</span>` : ''}</li>`;
+    return `<li class="perm ${s.state}" data-k="${k}"><span class="pi">${ICON[s.state]}</span><span class="pl">${perm.label(k)}</span>${s.note ? `<span class="pn">${esc(s.note)}</span>` : ''}</li>`;
   }).join('');
   $('#permActions').hidden = !perm.anyFailed;
+  // Ask again only while asking could still help; when only a reload will, that is the button.
+  $('#permRetry').hidden = !perm.canAskAgain;
   $('#permReload').hidden = !perm.needsReload;
-  // When only a reload will help, that is the button to press.
   $('#permReload').classList.toggle('primary', perm.needsReload);
   $('#permRetry').classList.toggle('primary', !perm.needsReload);
-  setMsg($('#permHint'), perm.allOk ? 'All set. Wave your phone in a figure 8 to calibrate the compass.' : '');
+  if (!perm.anyFailed) askNote = '';
+  setMsg($('#permHint'), perm.allOk ? 'All set. Wave your phone in a figure 8 to calibrate the compass.' : askNote, !perm.allOk && !!askNote);
 }
 
 let lastPosSent = 0;
@@ -386,7 +413,7 @@ $('#shareBtn').addEventListener('click', async () => {
   } catch { /* cancelled */ }
 });
 
-$('#startBtn').addEventListener('click', () => net.toHost({ t: 'start' }));
+$('#startBtn').addEventListener('click', () => { ensureCamera(); net.toHost({ t: 'start' }); });
 $('#playerList').addEventListener('click', (e) => {
   const b = e.target.closest('[data-kick]');
   const p = b && view?.players.find((q) => q.id === b.dataset.kick);
@@ -541,7 +568,7 @@ async function openScan() {
   $('#scanUse').disabled = true;
   $('#scanRead').textContent = 'Opening the front camera…';
   $('#scanHint').textContent = 'Hold your phone out like a selfie and get your shirt inside the box.';
-  stopCamera(); // most phones run one camera at a time
+  lendCamera(); // most phones run one camera at a time
   try {
     s.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false });
   } catch {
