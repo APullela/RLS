@@ -820,3 +820,15 @@ body.practice .not-practice { display: none !important; }
 @media (orientation: landscape) and (max-height: 520px) {
   #rotate { display: flex; }
 }
+
+/* arrived from an invite: Join leads, hosting steps back */
+.invite { margin: 0; display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 6px; background: rgba(48, 209, 88, 0.1); border: 1px solid rgba(48, 209, 88, 0.4); color: #c9f5d4; font-size: 14px; }
+.invite [data-icon] { width: 20px; height: 20px; color: var(--ok); margin-top: 1px; }
+.invite b { color: #fff; font-family: var(--mono); letter-spacing: 0.08em; }
+body.invited .card { display: grid; }
+body.invited .card > .field { order: 1; }
+body.invited .card > .join-row { order: 2; }
+body.invited .card > .divider { order: 3; }
+body.invited .card > #hostBtn { order: 4; background: rgba(255, 255, 255, 0.06); border-color: var(--line2); box-shadow: none; font-size: 15px; padding: 12px; }
+body.invited .card > #homeMsg, body.invited .card > #inAppWarn, body.invited .card > .hint { order: 5; }
+body.invited #joinBtn { min-width: 120px; font-size: 17px; }

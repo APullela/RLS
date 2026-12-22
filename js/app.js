@@ -89,7 +89,15 @@ $('#arsenal').innerHTML = WEAPON_IDS.map((id) => {
 
 $('#name').value = localStorage.getItem('camtag-name') || '';
 const urlCode = cleanCode(new URLSearchParams(location.search).get('code'));
-if (urlCode) $('#codeIn').value = urlCode;
+if (urlCode) {
+  // Arrived from an invite link or QR code: joining is the main action, not hosting.
+  $('#codeIn').value = urlCode;
+  $('#inviteCode').textContent = urlCode;
+  $('#invite').hidden = false;
+  document.body.classList.add('invited');
+  $('#joinBtn').classList.add('primary');
+  $('.divider span').textContent = 'or start your own';
+}
 const prevSession = loadSession();
 if (prevSession) {
   $('#rejoinBtn').hidden = false;
