@@ -1,13 +1,17 @@
 // Person detection under the crosshair (COCO-SSD, runs on the phone) and shirt-colour reading.
 
 let model = null;
+let loading = null;
 const canvas = document.createElement('canvas');
 const ctx = canvas.getContext('2d', { willReadFrequently: true });
 let queue = Promise.resolve();
 
-export async function loadModel() {
-  if (!model) model = await window.cocoSsd.load({ base: 'lite_mobilenet_v2' });
-  return model;
+/** Starts (or joins) the one model download; safe to call early and often. */
+export function loadModel() {
+  loading ??= window.cocoSsd.load({ base: 'lite_mobilenet_v2' })
+    .then((m) => (model = m))
+    .catch((e) => { loading = null; throw e; });
+  return loading;
 }
 
 /** Copies the part of the video that is visible on screen (object-fit: cover) into the canvas. */

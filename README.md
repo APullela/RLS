@@ -2,9 +2,11 @@
 
 Real-world laser tag in a mobile web page. Your phone's camera is the scope, the screen shows a crosshair, and other players are the targets. Last player standing wins.
 
+**Play it: https://camera-tag.vercel.app**
+
 ## Play
 
-1. Open the site on your phone (it must be served over `https://`).
+1. Open https://camera-tag.vercel.app on your phone.
 2. One person taps **Host a game** and shares the 5-letter code or the invite link.
 3. Everyone else enters the code and taps **Join**.
 4. Each player taps **Enable camera, location & compass**, picks a colour and wears something that colour on their chest.

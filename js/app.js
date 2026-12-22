@@ -100,6 +100,7 @@ function setBusy(b) { $('#hostBtn').disabled = b; $('#joinBtn').disabled = b; }
 /* ---------- lobby ---------- */
 
 function enterLobby(code) {
+  loadModel().catch(() => {}); // start the download now; Enable will wait for it
   $('#codeOut').textContent = code;
   document.body.classList.toggle('is-host', !!net.isHost);
   show('lobby');
