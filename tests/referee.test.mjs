@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Referee } from '../js/referee.js';
-import { WEAPONS, COLORS, GRENADE, DROP, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS, PROTECT_MS, GUN_ORDER, DRONE, droneBearing } from '../js/rules.js';
+import { WEAPONS, COLORS, GRENADE, DROP, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS, PROTECT_MS, GUN_ORDER, DRONE, droneBearing, SWAP_MS } from '../js/rules.js';
 const COLORS_HUE = (i) => COLORS[i].hue;
 
 // ~1e-4 deg lat = 11.1 m
@@ -551,4 +551,66 @@ console.log('all referee tests passed');
   assert.equal(g.ref.phase, 'scatter');
   assert.equal(g.ref.handle('H', { t: 'remove', id: 'A' }), undefined, 'not once the round is on');
   assert.ok(g.p('A'));
+}
+
+// Sidearm: swap to the pistol and back, each weapon keeping its magazine
+{
+  const g = setup({ weapons: { H: 'sniper' } });
+  g.ref.handle('H', { t: 'swap' });
+  assert.equal(g.p('H').weapon, 'sniper', 'no swapping in the lobby');
+  g.ref.handle('H', { t: 'start' });
+  g.advance(20000);
+  g.ref.handle('H', { t: 'shot', ...north });
+  assert.equal(g.p('H').ammo, WEAPONS.sniper.mag - 1);
+  g.advance(WEAPONS.sniper.fireMs);
+  g.ref.handle('H', { t: 'swap' });
+  assert.equal(g.p('H').weapon, 'pistol');
+  assert.equal(g.p('H').ammo, WEAPONS.pistol.mag, 'a full pistol');
+  assert.equal(g.last('H', 'kit').weapon, 'pistol');
+  assert.equal(g.last('A', 'state').players.find((p) => p.id === 'H').weapon, 'pistol', 'others see the pistol');
+  const hp = g.p('A').hp;
+  g.ref.handle('H', { t: 'shot', ...north });
+  assert.match(g.last('H', 'shot').reason, /Switching/);
+  assert.equal(g.p('A').hp, hp, 'no shot while drawing');
+  g.advance(SWAP_MS);
+  g.ref.handle('H', { t: 'shot', ...north });
+  assert.equal(g.last('H', 'shot').hit, true, 'the pistol fires');
+  assert.equal(g.p('A').hp, hp - damageAt(WEAPONS.pistol, 30));
+  assert.equal(g.p('H').ammo, WEAPONS.pistol.mag - 1);
+  // a reload is dropped with the weapon
+  g.ref.handle('H', { t: 'reload' });
+  assert.ok(g.p('H').reloadUntil);
+  g.ref.handle('H', { t: 'swap' });
+  assert.equal(g.p('H').weapon, 'sniper');
+  assert.equal(g.p('H').ammo, WEAPONS.sniper.mag - 1, 'the sniper kept its magazine');
+  assert.equal(g.p('H').reloadUntil, 0);
+  g.ref.handle('H', { t: 'swap' });
+  assert.equal(g.p('H').ammo, WEAPONS.pistol.mag - 1, 'and so did the pistol');
+}
+// A new life starts on your own weapon; gun game and pistol players don't swap
+{
+  const g = setup({ mode: 'dm', weapons: { H: 'sniper', A: 'smg' } });
+  g.ref.handle('H', { t: 'start' });
+  g.advance(20000);
+  g.ref.handle('A', { t: 'swap' });
+  assert.equal(g.p('A').weapon, 'pistol');
+  for (let i = 0; i < 4 && g.p('A').alive; i++) { g.advance(WEAPONS.sniper.fireMs + 50); g.ref.handle('H', { t: 'shot', ...north }); }
+  assert.equal(g.p('A').alive, false);
+  g.advance(RESPAWN_MS);
+  g.advance(300);
+  assert.equal(g.p('A').alive, true);
+  assert.equal(g.p('A').weapon, 'smg', 'respawned with the SMG');
+  assert.equal(g.p('A').ammo, WEAPONS.smg.mag);
+
+  const p = setup({ weapons: { H: 'pistol' } });
+  p.ref.handle('H', { t: 'start' });
+  p.ref.handle('H', { t: 'swap' });
+  assert.equal(p.p('H').weapon, 'pistol', 'a pistol player has nothing to swap to');
+
+  const gg = setup({ mode: 'gun' });
+  gg.ref.handle('H', { t: 'settings', drops: false });
+  gg.ref.handle('H', { t: 'start' });
+  gg.advance(20000);
+  gg.ref.handle('H', { t: 'swap' });
+  assert.equal(gg.p('H').weapon, GUN_ORDER[0], 'gun game sets the weapon');
 }

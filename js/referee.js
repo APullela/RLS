@@ -3,7 +3,7 @@
 
 import {
   COLORS, MAX_PLAYERS, WEAPONS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, HEAL_HP,
-  RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER, DRONE, PRACTICE_MS,
+  SIDEARM, SWAP_MS, RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER, DRONE, PRACTICE_MS,
   droneBearing, angDiff, resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor, destination, grenadeDamage,
 } from './rules.js';
 
@@ -81,6 +81,9 @@ export class Referee {
   }
 
   freshLife(p) {
+    if (!this.gunGame && p.pick) p.weapon = p.pick; // a new life starts on your own weapon
+    p.mags = {};
+    p.swapUntil = 0;
     p.hp = this.settings.hp;
     p.alive = true;
     p.ammo = this.weapon(p).mag;
@@ -129,7 +132,7 @@ export class Referee {
   /** Private details only the player needs: ammo, medkits, reload and heal timers. */
   sendKit(p) {
     this.send(p.id, {
-      t: 'kit', ammo: p.ammo, mag: this.weapon(p).mag, reloadUntil: p.reloadUntil,
+      t: 'kit', weapon: p.weapon, ammo: p.ammo, mag: this.weapon(p).mag, reloadUntil: p.reloadUntil,
       medkits: p.medkits, grenades: p.grenades, armor: p.armor, healUntil: p.healUntil, serverNow: this.now(),
     });
   }
@@ -198,6 +201,7 @@ export class Referee {
         this.push();
         return;
       case 'reload': if (p) this.reload(p, now); return;
+      case 'swap': if (p) this.swap(p, now); return;
       case 'heal': if (p) this.heal(p, now); return;
       case 'grenade': if (p) this.throwNade(p, msg, now); return;
       case 'shot': if (p) this.shot(p, msg, now); return;
@@ -278,6 +282,22 @@ export class Referee {
     this.sendKit(p);
   }
 
+  /** Switch between your own weapon and the pistol everyone carries; each keeps its magazine. */
+  swap(p, now) {
+    if (this.gunGame || !p.alive || (this.phase !== 'playing' && this.phase !== 'scatter')) return;
+    this.settle(p, now);
+    const main = p.pick || p.weapon;
+    if (main === SIDEARM) return;
+    const next = p.weapon === SIDEARM ? main : SIDEARM;
+    p.mags[p.weapon] = p.ammo;
+    p.weapon = next;
+    p.ammo = p.mags[next] ?? WEAPONS[next].mag;
+    p.reloadUntil = 0; // a reload in progress is dropped with the weapon
+    p.swapUntil = now + SWAP_MS - LAG_MS;
+    this.sendKit(p);
+    this.push();
+  }
+
   heal(p, now) {
     this.settle(p, now);
     if (!p.alive || p.healUntil || p.medkits <= 0 || p.hp >= this.settings.hp) return;
@@ -306,6 +326,7 @@ export class Referee {
     const w = this.weapon(shooter);
     if (shooter.healUntil) return reply({ hit: false, reason: 'Healing…' });
     if (shooter.reloadUntil) return reply({ hit: false, reason: 'Reloading…', quiet: true });
+    if (now < shooter.swapUntil) return reply({ hit: false, reason: 'Switching…', quiet: true, ammo: shooter.ammo });
     if (shooter.ammo <= 0) { this.sendKit(shooter); return reply({ hit: false, reason: 'Empty: reload!', quiet: true }); }
     if (now - shooter.lastShot < w.fireMs * 0.6) return; // faster than the weapon fires (40% allowance for lag)
     shooter.lastShot = now;

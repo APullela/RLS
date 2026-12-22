@@ -40,6 +40,7 @@ The host can also set starting HP, the time limit, the zone size, the spread-out
 
 - Damage falls off with distance. Headshots (the top of the detected person) deal more.
 - Magazines run out: tap the ammo circle to reload.
+- Everyone also carries a **pistol**: tap your weapon's name to swap (half a second; each weapon keeps its magazine). Gun game has no swapping.
 - **Medkits** heal 40 HP over 3 s; getting hit cancels the heal.
 - **Grenades:** hold to charge the throw distance (8–40 m), release to throw in the direction you face. The target gets a warning with an arrow.
 - **Supply drops** appear on the compass. Walk within 8 m to claim armour plus a bonus item.

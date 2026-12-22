@@ -1,4 +1,4 @@
-import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, GRENADES, GRENADE, GUN_ORDER, DRONE, droneBearing, distance, bearing, zoneRadius, nearestColor } from './rules.js';
+import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, SIDEARM, SWAP_MS, MODES, MEDKITS, HEAL_MS, GRENADES, GRENADE, GUN_ORDER, DRONE, droneBearing, distance, bearing, zoneRadius, nearestColor } from './rules.js';
 import { Referee, SETTINGS, TIMEOUT_MS, TEAMS } from './referee.js';
 import { sensors, compassLabel } from './sensors.js';
 import { analyzeFrame } from './vision.js';
@@ -500,7 +500,7 @@ $('#atClose').addEventListener('click', () => {
 
 const fireBtn = $('#fireBtn');
 let trigger = false;
-let lastFire = 0;
+let lastFire = 0, swapUntil = 0;
 let lock = { person: false, hue: null, head: false, t: 0 };
 let zoom = 1;
 
@@ -538,6 +538,7 @@ async function fire() {
   const w = myWeapon();
   if (kit.healUntil > now) { shotMessage('Healing…', 'miss'); return; }
   if (kit.reloadUntil > now) return;
+  if (now < swapUntil) return; // still drawing the other weapon
   if (kit.ammo <= 0) { sfx.empty(); reload(); return; }
   if (now - lastFire < w.fireMs - 10) return;
   lastFire = now;
@@ -579,6 +580,27 @@ function reload() {
   setTimeout(() => { if (kit.reloadUntil && Date.now() >= kit.reloadUntil - 50) { kit.ammo = kit.mag; kit.reloadUntil = 0; renderAmmo(); } }, w.reloadMs);
 }
 $('#reloadBtn').addEventListener('click', reload);
+
+/** The weapon a swap would draw: your own one and the pistol everyone carries (not in gun game). */
+function swapTarget() {
+  const m = mine();
+  if (!view || !m?.alive || view.settings.mode === 'gun') return null;
+  if (view.phase !== 'playing' && view.phase !== 'scatter') return null;
+  const main = me.weapon || DEFAULT_WEAPON;
+  if (main === SIDEARM) return null;
+  return m.weapon === SIDEARM ? main : SIDEARM;
+}
+
+$('#swapBtn').addEventListener('click', () => {
+  const next = swapTarget();
+  if (!next) return;
+  net.toHost({ t: 'swap' });
+  swapUntil = Date.now() + SWAP_MS;
+  kit.reloadUntil = 0; // a reload in progress is dropped with the weapon
+  if (zoom > 1) setZoom(1);
+  sfx.swap(); vibrate(12);
+  shotMessage(`Drawing ${WEAPONS[next].name}…`, 'hit');
+});
 
 $('#healBtn').addEventListener('click', () => {
   const m = mine();
@@ -1286,6 +1308,9 @@ function renderGame() {
     $('#weaponName').textContent = w.name;
   }
   $('#crosshair').dataset.w = m.weapon;
+  const other = swapTarget();
+  $('#swapHint').hidden = !other;
+  if (other) $('#swapHint').textContent = `⇄ ${WEAPONS[other].name}`;
   $('#zoomBtn').hidden = w.zoom <= 1;
   if (w.zoom <= 1 && zoom > 1) setZoom(1);
 

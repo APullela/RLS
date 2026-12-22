@@ -237,7 +237,7 @@
           </button>
         </div>
         <div class="fire-wrap">
-          <div class="weapon-row"><span id="weaponGun" class="wgun"></span><span id="weaponName">Rifle</span><button id="zoomBtn" class="tiny">Scope</button></div>
+          <div class="weapon-row"><button id="swapBtn" class="swap" aria-label="Switch weapon"><span id="weaponGun" class="wgun"></span><span class="wtxt"><span id="weaponName">Rifle</span><small id="swapHint" hidden></small></span></button><button id="zoomBtn" class="tiny">Scope</button></div>
           <button id="fireBtn" aria-label="Fire">FIRE</button>
         </div>
         <button id="reloadBtn" class="side" aria-label="Reload">
@@ -265,12 +265,13 @@
         <p class="kicker">Controls</p>
         <h2>Quick guide</h2>
         <ul class="tips">
-          <li><i data-icon="crosshair"></i><b>FIRE</b> Tap to shoot. Hold for rifle and SMG auto-fire. Crosshair turns red on a person, orange on a head.</li>
+          <li><i data-icon="crosshair"></i><b>FIRE</b> Tap to shoot. Hold for rifle and SMG auto-fire. Crosshair turns red on a person, orange on a head, green on a teammate.</li>
+          <li><i data-icon="users"></i><b>Swap</b> Tap your weapon's name to draw the pistol everyone carries, and again to switch back.</li>
           <li><i data-icon="respawn"></i><b>Reload</b> Tap the ammo circle. Empty mags reload on their own.</li>
           <li><i data-icon="plus"></i><b>Medkit</b> Heals 40 HP over 3 s. Getting hit cancels it.</li>
           <li><i data-icon="bolt"></i><b>Grenade</b> Hold to charge the distance (8–40 m), release to throw where you face.</li>
           <li><i data-icon="target"></i><b>Scope</b> Zooms in for rifle and sniper.</li>
-          <li><i data-icon="compass"></i><b>Compass</b> Red ticks are enemies from a scan, green are supply crates, blue is the zone.</li>
+          <li><i data-icon="compass"></i><b>Compass</b> Red ticks are enemies from a scan, green are supply crates, blue is the zone, team colours are teammates.</li>
           <li><i data-icon="zone"></i><b>Arcs</b> A red arc around the crosshair shows where a hit came from.</li>
         </ul>
         <button id="tipsOk" class="primary big">Got it</button>

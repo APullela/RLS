@@ -26,6 +26,8 @@ export const WEAPONS = {
 };
 export const WEAPON_IDS = Object.keys(WEAPONS);
 export const DEFAULT_WEAPON = 'rifle';
+export const SIDEARM = 'pistol';   // everyone also carries one; swap to it mid-round
+export const SWAP_MS = 500;        // drawing the other weapon
 
 /** Damage of one hit from weapon w at dist metres. */
 export function damageAt(w, dist, head = false) {
