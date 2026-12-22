@@ -94,4 +94,9 @@ export const sfx = {
   drop: () => [523, 784, 1046].forEach((f, i) => tone({ freq: f, dur: 0.18, type: 'triangle', vol: 0.15, delay: i * 0.12 })),
   loot: () => { noise({ dur: 0.08, vol: 0.3, freq: 2000, type: 'bandpass', q: 2 }); [880, 1175, 1568].forEach((f, i) => tone({ freq: f, dur: 0.1, type: 'square', vol: 0.1, delay: 0.05 + i * 0.07 })); },
   streak: () => [659, 784, 988, 1319].forEach((f, i) => tone({ freq: f, dur: 0.14, type: 'square', vol: 0.12, delay: i * 0.07 })),
+  win: () => {
+    [523, 659, 784].forEach((f, i) => tone({ freq: f, dur: 0.13, type: 'square', vol: 0.12, delay: i * 0.11 }));
+    [523, 659, 784, 1047].forEach((f) => tone({ freq: f, dur: 0.9, type: 'triangle', vol: 0.1, delay: 0.36 }));
+  },
+  lose: () => [440, 349, 294].forEach((f, i) => tone({ freq: f, to: f * 0.97, dur: i === 2 ? 0.7 : 0.25, type: 'triangle', vol: 0.18, delay: i * 0.24 })),
 };

@@ -1116,7 +1116,20 @@ function renderGame() {
   me.wasAlive = m.alive;
 
   $('#overOverlay').classList.toggle('hidden', !over);
+  if (over && lastPhase !== 'over') roundEndSound();
+  lastPhase = view.phase;
   if (over) renderResults();
+}
+
+let lastPhase = null;
+function roundEndSound() {
+  const m = mine();
+  let won;
+  if (view.practice) won = (m?.stats.kills || 0) > (Number(localStorage.getItem('camtag-best')) || 0);
+  else if (view.settings.teams === 2) won = view.winnerTeam != null && view.winnerTeam === m?.team;
+  else won = view.winner === me.id;
+  const draw = !view.practice && view.winner == null && view.winnerTeam == null;
+  if (won) { sfx.win(); vibrate([60, 40, 60, 40, 160]); } else if (draw) sfx.beep(true); else sfx.lose();
 }
 
 // Practice: the round's score against this phone's best.
