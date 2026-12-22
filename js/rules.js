@@ -48,6 +48,8 @@ export const RESPAWN_MS = 10000;   // deathmatch
 export const PROTECT_MS = 5000;    // spawn protection after a respawn
 export const ZONE_DPS = 3;         // HP per second outside the zone
 export const UAV_MS = 15000;       // scan length earned by a 3-kill streak
+export const GRENADES = 1;         // per life
+export const GRENADE = { fuseMs: 2500, radius: 9, dmg: 70, minDmg: 15, range: [8, 40], warn: 25 };
 
 const RAD = Math.PI / 180;
 
@@ -148,4 +150,19 @@ export function zoneRadius(z, now) {
   if (now <= z.t0) return z.r0;
   if (now >= z.t1) return z.r1;
   return z.r0 + (z.r1 - z.r0) * ((now - z.t0) / (z.t1 - z.t0));
+}
+
+/** The point dist metres from a along compass bearing brg. */
+export function destination(a, brg, dist) {
+  const R = 6371000, d = dist / R, t = brg * RAD;
+  const p1 = a.lat * RAD, l1 = a.lon * RAD;
+  const p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(t));
+  const l2 = l1 + Math.atan2(Math.sin(t) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
+  return { lat: p2 / RAD, lon: ((l2 / RAD + 540) % 360) - 180 };
+}
+
+/** Grenade damage at d metres from the blast (GPS error eats into the distance). */
+export function grenadeDamage(d) {
+  if (d > GRENADE.radius) return 0;
+  return Math.round(GRENADE.minDmg + (GRENADE.dmg - GRENADE.minDmg) * (1 - d / GRENADE.radius));
 }

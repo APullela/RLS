@@ -148,17 +148,26 @@
     <div id="crosshair" data-w="rifle"><i></i><i></i><i></i><i></i></div>
     <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
     <div id="shotMsg"></div>
+    <div id="nadeWarn" hidden><span id="nadeArrow">↑</span><b>GRENADE!</b><small id="nadeDist"></small></div>
+    <div id="nadeAim" hidden></div>
     <div id="zoneMsg" hidden><span id="zoneArrow">↑</span> <span id="zoneText"></span></div>
 
     <div class="hud-bottom">
       <ul id="scoreList"></ul>
       <div class="readouts"><span id="headingText">No compass</span><span id="gpsText">GPS: searching</span></div>
       <div class="controls">
-        <button id="healBtn" class="side" aria-label="Use medkit">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></svg>
-          <span id="medCount">2</span>
-          <i class="ring" id="healRing"></i>
-        </button>
+        <div class="side-col">
+          <button id="nadeBtn" class="side mini" aria-label="Hold to throw a grenade">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2h4v3h-4zM12 6a7 7 0 1 1 0 14a7 7 0 0 1 0-14zm-3 6h6v2H9z"/></svg>
+            <span id="nadeCount">1</span>
+            <i class="ring" id="nadeRing"></i>
+          </button>
+          <button id="healBtn" class="side" aria-label="Use medkit">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/></svg>
+            <span id="medCount">2</span>
+            <i class="ring" id="healRing"></i>
+          </button>
+        </div>
         <div class="fire-wrap">
           <div class="weapon-row"><span id="weaponName">Rifle</span><button id="zoomBtn" class="tiny">Scope</button></div>
           <button id="fireBtn" aria-label="Fire">FIRE</button>

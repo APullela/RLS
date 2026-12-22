@@ -3,8 +3,8 @@
 
 import {
   COLORS, MAX_PLAYERS, WEAPONS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, HEAL_HP,
-  RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS,
-  resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor,
+  RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE,
+  resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor, destination, grenadeDamage,
 } from './rules.js';
 
 export const TEAMS = [{ name: 'Alpha', hex: '#ff9f0a' }, { name: 'Bravo', hex: '#64d2ff' }];
@@ -40,6 +40,7 @@ export class Referee {
     this.winner = null;
     this.winnerTeam = null;
     this.lastZoneTick = 0;
+    this.nades = [];           // grenades in flight
     this.dirty = false;
   }
 
@@ -69,6 +70,7 @@ export class Referee {
     p.ammo = this.weapon(p).mag;
     p.reloadUntil = 0;
     p.medkits = MEDKITS;
+    p.grenades = GRENADES;
     p.healUntil = 0;
     p.respawnAt = 0;
     p.streak = 0;
@@ -107,7 +109,7 @@ export class Referee {
   sendKit(p) {
     this.send(p.id, {
       t: 'kit', ammo: p.ammo, mag: this.weapon(p).mag, reloadUntil: p.reloadUntil,
-      medkits: p.medkits, healUntil: p.healUntil, serverNow: this.now(),
+      medkits: p.medkits, grenades: p.grenades, healUntil: p.healUntil, serverNow: this.now(),
     });
   }
 
@@ -170,6 +172,7 @@ export class Referee {
         return;
       case 'reload': if (p) this.reload(p, now); return;
       case 'heal': if (p) this.heal(p, now); return;
+      case 'grenade': if (p) this.throwNade(p, msg, now); return;
       case 'shot': if (p) this.shot(p, msg, now); return;
     }
   }
@@ -298,21 +301,66 @@ export class Referee {
     const target = r.target;
     if (now < target.protectedUntil) { reply({ hit: false, reason: `${target.name} just respawned (protected)`, ammo: shooter.ammo }); return; }
     const head = msg.head === true;
-    const dmg = Math.min(target.hp, damageAt(w, r.dist, head));
-    target.hp -= dmg;
-    if (target.healUntil) { target.healUntil = 0; this.sendKit(target); } // damage cancels healing
     shooter.stats.hits++;
     if (head) shooter.stats.heads++;
-    shooter.stats.dmg += dmg;
     shooter.stats.longest = Math.max(shooter.stats.longest, Math.round(r.dist));
-
-    const killed = target.hp <= 0;
+    const { dmg, killed } = this.damage(target, shooter, damageAt(w, r.dist, head), w.name, now, { head });
     reply({ hit: true, target: target.name, dmg, head, killed, dist: Math.round(r.dist), ammo: shooter.ammo });
-    const from = target.pos && shooter.pos ? bearing(target.pos, shooter.pos) : null;
-    this.send(target.id, { t: 'hurt', by: shooter.name, dmg, hp: target.hp, head, from });
-    if (killed) this.kill(target, shooter, w, head, now);
     this.checkEnd(now);
     this.push();
+  }
+
+  /** Apply damage from an attacker (a player, or null for the zone). Returns what was dealt. */
+  damage(target, attacker, amount, cause, now, { head = false, zone = false, from } = {}) {
+    const dmg = Math.min(target.hp, amount);
+    target.hp -= dmg;
+    if (target.healUntil) { target.healUntil = 0; this.sendKit(target); } // damage cancels healing
+    if (attacker && attacker !== target) attacker.stats.dmg += dmg;
+    const dir = from !== undefined ? from : target.pos && attacker?.pos && attacker !== target ? bearing(target.pos, attacker.pos) : null;
+    this.send(target.id, { t: 'hurt', by: zone ? 'the zone' : attacker === target ? 'your own grenade' : attacker?.name, dmg, hp: target.hp, head, from: dir, zone, cause });
+    const killed = target.hp <= 0;
+    if (killed) this.kill(target, attacker === target ? null : attacker, { name: cause }, head, now);
+    this.dirty = true;
+    return { dmg, killed };
+  }
+
+  throwNade(p, msg, now) {
+    const reply = (text) => this.send(p.id, { t: 'shot', hit: false, reason: text });
+    if (!p.alive) return;
+    if (this.phase === 'scatter') return reply('Throwing is locked: spread out!');
+    if (this.phase !== 'playing') return;
+    if (p.grenades <= 0) return reply('No grenades left');
+    if (!p.pos || now - p.pos.t > STALE_MS) return reply('Need GPS to throw');
+    if (!Number.isFinite(msg.heading)) return reply('No compass reading');
+    const dist = Math.min(GRENADE.range[1], Math.max(GRENADE.range[0], Number(msg.dist) || 20));
+    p.grenades--;
+    p.protectedUntil = 0;
+    const at = destination(p.pos, msg.heading, dist);
+    this.nades.push({ thrower: p, at, explodeAt: now + GRENADE.fuseMs });
+    this.sendKit(p);
+    this.send(p.id, { t: 'thrown', dist: Math.round(dist) });
+    for (const q of this.list()) {
+      if (q.id === p.id || !q.alive || !q.pos || now - q.pos.t > STALE_MS) continue;
+      const d = distance(q.pos, at);
+      if (d <= GRENADE.warn) this.send(q.id, { t: 'incoming', bearing: Math.round(bearing(q.pos, at)), dist: Math.round(d), fuse: GRENADE.fuseMs });
+    }
+  }
+
+  explode(n, now) {
+    const thrower = n.thrower;
+    for (const q of this.list()) {
+      if (!q.pos || now - q.pos.t > STALE_MS) continue;
+      const d = distance(q.pos, n.at);
+      if (d <= 60) this.send(q.id, { t: 'boom', bearing: Math.round(bearing(q.pos, n.at)), dist: Math.round(d) });
+      if (!q.alive || !q.connected || now < q.protectedUntil) continue;
+      if (thrower && q !== thrower && !this.foes(thrower, q)) continue; // no team damage
+      let amount = grenadeDamage(Math.max(0, d - q.pos.acc * 0.5));
+      if (q === thrower) amount = Math.round(amount / 2);
+      if (amount > 0) {
+        this.damage(q, thrower || null, amount, 'Grenade', now, { from: Math.round(bearing(q.pos, n.at)) });
+      }
+    }
+    this.checkEnd(now);
   }
 
   kill(target, killer, w, head, now) {
@@ -327,6 +375,8 @@ export class Referee {
       if (killer.streak >= 2 && s) this.announce(killer.id, s, 'streak');
       if (killer.streak === 3) killer.uavUntil = now + UAV_MS;
       this.feed(`${killer.name} ${head ? '⊕' : '→'} ${target.name} (${w.name})`);
+    } else if (w?.name === 'Grenade') {
+      this.feed(`${target.name} was caught by their own grenade`);
     }
     if (this.settings.mode === 'dm') target.respawnAt = now + RESPAWN_MS;
   }
@@ -431,6 +481,13 @@ export class Referee {
       this.dirty = true;
     }
 
+    if (this.phase === 'playing' && this.nades.length) {
+      const due = this.nades.filter((n) => now >= n.explodeAt);
+      this.nades = this.nades.filter((n) => now < n.explodeAt);
+      for (const n of due) this.explode(n, now);
+    }
+    if (this.phase !== 'playing') this.nades = [];
+
     if (this.phase === 'playing') {
       for (const p of this.list()) {
         if (this.settings.mode === 'dm' && !p.alive && p.connected && p.respawnAt && now >= p.respawnAt) {
@@ -448,11 +505,8 @@ export class Referee {
           if (!p.alive || !p.pos || now - p.pos.t > STALE_MS) continue;
           const d = distance(p.pos, this.zone);
           if (d > r) {
-            const dmg = Math.min(p.hp, ZONE_DPS);
-            p.hp -= dmg;
-            this.send(p.id, { t: 'hurt', by: 'the zone', dmg, hp: p.hp, zone: true });
-            if (p.hp <= 0) { this.kill(p, null, null, false, now); this.feed(`${p.name} was caught by the zone`); }
-            this.dirty = true;
+            const { killed } = this.damage(p, null, ZONE_DPS, 'Zone', now, { zone: true, from: null });
+            if (killed) this.feed(`${p.name} was caught by the zone`);
           }
         }
       }

@@ -1,4 +1,4 @@
-import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, distance, bearing, zoneRadius, nearestColor } from './rules.js';
+import { COLORS, WEAPONS, WEAPON_IDS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, GRENADES, GRENADE, distance, bearing, zoneRadius, nearestColor } from './rules.js';
 import { Referee, SETTINGS, TIMEOUT_MS, TEAMS } from './referee.js';
 import { sensors, compassLabel } from './sensors.js';
 import { analyzeFrame } from './vision.js';
@@ -19,7 +19,7 @@ let view = null;            // latest public state from the host
 let ref = null;             // host only: the referee
 let lastHostMsg = 0;        // players only: when the host was last heard from
 let clockOffset = 0;        // host clock minus ours
-const kit = { ammo: WEAPONS[me.weapon].mag, mag: WEAPONS[me.weapon].mag, reloadUntil: 0, reloadMs: 0, medkits: MEDKITS, healUntil: 0 };
+const kit = { ammo: WEAPONS[me.weapon].mag, mag: WEAPONS[me.weapon].mag, reloadUntil: 0, reloadMs: 0, medkits: MEDKITS, grenades: GRENADES, healUntil: 0 };
 
 const hostNow = () => Date.now() + clockOffset;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -483,6 +483,51 @@ $('#healBtn').addEventListener('click', () => {
   shotMessage('Healing… hold still', 'miss');
 });
 
+/* grenades: hold to charge the throw distance, release to throw */
+const nadeBtn = $('#nadeBtn');
+let charge = null; // start time while the button is held
+const NADE_CHARGE_MS = 1200;
+const nadeDist = () => {
+  const p = Math.min(1, (Date.now() - charge) / NADE_CHARGE_MS);
+  return Math.round(GRENADE.range[0] + p * (GRENADE.range[1] - GRENADE.range[0]));
+};
+nadeBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (!canShoot()) { if (view?.phase === 'scatter') shotMessage('Throwing is locked: spread out!', 'miss'); return; }
+  if (kit.grenades <= 0) { shotMessage('No grenades left', 'miss'); return; }
+  try { nadeBtn.setPointerCapture(e.pointerId); } catch { /* no active pointer */ }
+  charge = Date.now();
+  nadeBtn.classList.add('charging');
+  sfx.pin();
+});
+function releaseNade(cancel) {
+  if (charge == null) return;
+  const dist = nadeDist();
+  charge = null;
+  nadeBtn.classList.remove('charging');
+  $('#nadeAim').hidden = true;
+  $('#nadeRing').style.setProperty('--p', 0);
+  if (cancel || !canShoot()) return;
+  kit.grenades--;
+  renderAmmo();
+  sfx.toss();
+  net.toHost({ t: 'grenade', heading: sensors.heading, dist });
+}
+nadeBtn.addEventListener('pointerup', () => releaseNade(false));
+nadeBtn.addEventListener('pointercancel', () => releaseNade(true));
+nadeBtn.addEventListener('contextmenu', (e) => e.preventDefault());
+
+let nadeWarnTimer = 0;
+let incoming = null;
+function showIncoming(msg) {
+  incoming = { bearing: msg.bearing, until: Date.now() + msg.fuse };
+  $('#nadeWarn').hidden = false;
+  $('#nadeDist').textContent = `${msg.dist} m · move!`;
+  sfx.alarm(); vibrate([80, 60, 80, 60, 80]);
+  clearTimeout(nadeWarnTimer);
+  nadeWarnTimer = setTimeout(() => { $('#nadeWarn').hidden = true; incoming = null; }, msg.fuse);
+}
+
 $('#zoomBtn').addEventListener('click', () => setZoom(zoom > 1 ? 1 : myWeapon().zoom));
 function setZoom(z) {
   zoom = z;
@@ -522,6 +567,8 @@ function renderAmmo() {
   $('#reloadBtn').classList.toggle('need', kit.ammo === 0 && !(kit.reloadUntil > Date.now()));
   $('#medCount').textContent = kit.medkits;
   $('#healBtn').disabled = kit.medkits <= 0;
+  $('#nadeCount').textContent = kit.grenades;
+  $('#nadeBtn').disabled = kit.grenades <= 0;
 }
 
 let shotTimer = 0;
@@ -623,6 +670,15 @@ function hudFrame() {
   $('#gpsText').textContent = stale ? 'GPS: searching' : `GPS ±${Math.round(sensors.pos.acc)} m`;
   $('#gpsText').classList.toggle('bad', stale || sensors.pos.acc > 20);
   $('#headingText').classList.toggle('bad', h == null);
+
+  // grenade charge and incoming warning
+  if (charge != null) {
+    const d = nadeDist();
+    $('#nadeAim').hidden = false;
+    $('#nadeAim').textContent = `Throw ${d} m ${compassLabel(h)}`;
+    $('#nadeRing').style.setProperty('--p', (d - GRENADE.range[0]) / (GRENADE.range[1] - GRENADE.range[0]));
+  }
+  if (incoming && h != null) $('#nadeArrow').style.transform = `rotate(${incoming.bearing - h}deg)`;
 
   // reload and heal rings
   const rl = kit.reloadUntil > now ? 1 - (kit.reloadUntil - now) / (kit.reloadMs || 1) : 0;
@@ -802,6 +858,7 @@ function onServerMsg(msg) {
       kit.ammo = msg.ammo;
       kit.mag = msg.mag;
       kit.medkits = msg.medkits;
+      if (Number.isFinite(msg.grenades)) kit.grenades = msg.grenades;
       // Trust the host's timers, but keep a local reload that is already running.
       const rl = toLocal(msg.reloadUntil);
       if (msg.reloadUntil) { kit.reloadUntil = rl; kit.reloadMs = kit.reloadMs || myWeapon().reloadMs; }
@@ -832,14 +889,25 @@ function onServerMsg(msg) {
       f.classList.toggle('zone', !!msg.zone);
       f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
       if (!msg.zone) damageArc(msg.from);
-      if (msg.hp <= 0) $('#deadBy').textContent = msg.zone ? 'Caught outside the zone.' : `Taken out by ${msg.by}${msg.head ? ' (headshot)' : ''}.`;
-      else if (!msg.zone) addFeed(`${msg.by} hit you${msg.head ? ' in the head' : ''} −${msg.dmg}`);
+      const how = msg.cause === 'Grenade' ? (msg.by === 'your own grenade' ? 'your own grenade' : `${msg.by}'s grenade`) : msg.by;
+      if (msg.hp <= 0) $('#deadBy').textContent = msg.zone ? 'Caught outside the zone.' : `Taken out by ${how}${msg.head ? ' (headshot)' : ''}.`;
+      else if (!msg.zone) addFeed(`${how} hit you${msg.head ? ' in the head' : ''} −${msg.dmg}`);
       break;
     }
     case 'announce':
       if (msg.kind === 'streak') { sfx.streak(); banner(msg.text, 'streak'); }
       else if (msg.text === 'Fight!') { sfx.beep(true); banner('Fight!', 'big', '', 1200); vibrate(120); }
       else banner(msg.text, msg.kind === 'big' ? 'big' : '');
+      break;
+    case 'thrown':
+      shotMessage(`Grenade out · ${msg.dist} m`, 'hit');
+      break;
+    case 'incoming':
+      showIncoming(msg);
+      break;
+    case 'boom':
+      sfx.boom(msg.dist);
+      if (msg.dist < 25) { vibrate(150); document.body.classList.remove('shake'); void document.body.offsetWidth; document.body.classList.add('shake'); }
       break;
     case 'scan':
       if (!scanData || scanData.until !== msg.until) sfx.scan();

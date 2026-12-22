@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { Referee } from '../js/referee.js';
-import { WEAPONS, COLORS, damageAt, zoneRadius, HEAL_MS, HEAL_HP, RESPAWN_MS } from '../js/rules.js';
+import { WEAPONS, COLORS, GRENADE, damageAt, zoneRadius, grenadeDamage, destination, distance, bearing, HEAL_MS, HEAL_HP, RESPAWN_MS } from '../js/rules.js';
 const COLORS_HUE = (i) => COLORS[i].hue;
 
 // ~1e-4 deg lat = 11.1 m
@@ -236,6 +236,41 @@ const north = { heading: 0, person: true, hue: null };
   assert.equal(g.ref.phase, 'over');
   assert.equal(g.ref.winnerTeam, 0, 'Alpha wins');
   assert.equal(g.ref.publicState().winnerTeam, 0);
+}
+
+// Grenades: land where aimed, warn, hurt by distance, no team damage, half self damage
+{
+  assert.equal(grenadeDamage(0), GRENADE.dmg);
+  assert.equal(grenadeDamage(GRENADE.radius + 1), 0);
+  const d = destination(at(0), 0, 30);
+  assert.ok(Math.abs(distance(at(0), d) - 30) < 0.5 && Math.abs(bearing(at(0), d)) < 0.5, 'destination 30 m north');
+
+  const g = setup({ players: ['H', 'A', 'B'] });
+  g.ref.handle('H', { t: 'start' });
+  g.ref.handle('H', { t: 'grenade', heading: 0, dist: 30 });
+  assert.match(g.last('H', 'shot').reason, /locked/);
+  g.advance(20000);
+  g.ref.handle('H', { t: 'grenade', heading: 0, dist: 30 }); // onto A, 30 m north
+  assert.equal(g.p('H').grenades, 0);
+  assert.ok(g.last('A', 'incoming'), 'A is warned');
+  assert.equal(g.last('B', 'incoming'), undefined, 'B (30 m east, ~42 m away) is not');
+  g.ref.handle('H', { t: 'grenade', heading: 0, dist: 30 });
+  assert.match(g.last('H', 'shot').reason, /No grenades/);
+  g.advance(1000);
+  assert.equal(g.p('A').hp, 100, 'fuse still burning');
+  g.advance(2000);
+  assert.ok(g.p('A').hp < 100 && g.p('A').hp >= 100 - GRENADE.dmg, `A took grenade damage (${g.p('A').hp})`);
+  assert.equal(g.p('B').hp, 100);
+  assert.ok(g.last('B', 'boom'), 'B hears the blast');
+  assert.equal(g.last('A', 'hurt').cause, 'Grenade');
+
+  // Self damage is halved
+  const s2 = setup({ mode: 'dm' });
+  s2.ref.handle('H', { t: 'start' }); s2.advance(20000);
+  s2.ref.handle('H', { t: 'grenade', heading: 180, dist: 8 });
+  s2.advance(3000);
+  const selfHp = s2.p('H').hp;
+  assert.ok(selfHp < 100 && selfHp > 100 - GRENADE.dmg, `thrower hurt by own blast, halved (${selfHp})`);
 }
 
 console.log('all referee tests passed');

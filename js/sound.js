@@ -83,5 +83,13 @@ export const sfx = {
   zone: () => tone({ freq: 300, to: 250, dur: 0.2, type: 'sawtooth', vol: 0.1 }),
   scan: () => [1200, 900, 1200].forEach((f, i) => tone({ freq: f, dur: 0.08, type: 'sine', vol: 0.12, delay: i * 0.12 })),
   zoom: () => noise({ dur: 0.05, vol: 0.2, freq: 5000, type: 'highpass' }),
+  pin: () => { noise({ dur: 0.04, vol: 0.35, freq: 5000, type: 'highpass' }); noise({ dur: 0.05, vol: 0.3, freq: 3000, type: 'bandpass', q: 5, delay: 0.08 }); },
+  toss: () => noise({ dur: 0.25, vol: 0.25, freq: 800, type: 'bandpass', q: 1.5, sweep: 2400 }),
+  boom: (dist = 20) => {
+    const v = Math.max(0.15, Math.min(1, 1 - dist / 70));
+    noise({ dur: 1.1, vol: 0.9 * v, freq: 900, sweep: 60 });
+    tone({ freq: 70, to: 25, dur: 0.8, type: 'sine', vol: 0.7 * v });
+  },
+  alarm: () => [0, 0.15, 0.3].forEach((d) => tone({ freq: 1500, dur: 0.07, type: 'square', vol: 0.12, delay: d })),
   streak: () => [659, 784, 988, 1319].forEach((f, i) => tone({ freq: f, dur: 0.14, type: 'square', vol: 0.12, delay: i * 0.07 })),
 };
