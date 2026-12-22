@@ -1,4 +1,6 @@
-// Inline SVG artwork: icons, weapon silhouettes and the topographic background.
+// Inline SVG artwork: icons, weapon pictures and the topographic background.
+
+import { gunSvg } from './guns3d.js';
 
 const I = (body, fill = false) =>
   `<svg viewBox="0 0 24 24" aria-hidden="true" fill="${fill ? 'currentColor' : 'none'}" stroke="${fill ? 'none' : 'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
@@ -32,47 +34,10 @@ export const ICONS = {
 export const icon = (name) => ICONS[name] || '';
 
 /* Side-view silhouettes in a 120x40 box, drawn as filled shapes. */
-const W = {
-  rifle:
-    'M2 15 L20 13 L25 16 L25 25 L17 28 L2 26 Z' +
-    'M25 13 L72 13 L72 24 L25 24 Z' +
-    'M40 9 L62 9 L62 13 L40 13 Z' +
-    'M64 14 L92 14 L92 23 L64 23 Z' +
-    'M92 17 L112 17 L112 20 L92 20 Z M110 15.5 L117 15.5 L117 21.5 L110 21.5 Z' +
-    'M45 24 L55 24 L54 37 L46 38 L43 31 Z' +
-    'M31 24 L38 24 L35 34 L29 33 Z',
-  smg:
-    'M4 18 L22 18 L22 20 L8 20 L8 26 L4 26 Z' +
-    'M22 13 L66 13 L66 24 L22 24 Z' +
-    'M34 9 L46 9 L46 13 L34 13 Z' +
-    'M66 16 L86 16 L86 21 L66 21 Z M84 15 L90 15 L90 22 L84 22 Z' +
-    'M40 24 L46 24 L46 39 L40 39 Z' +
-    'M27 24 L33 24 L31 34 L25 33 Z',
-  shotgun:
-    'M2 16 L24 13 L30 15 L30 24 L20 27 L2 27 Z' +
-    'M30 13 L58 13 L58 22 L30 22 Z' +
-    'M58 14 L116 14 L116 18 L58 18 Z' +
-    'M58 19 L104 19 L104 23 L58 23 Z' +
-    'M66 18 L88 18 L88 26 L66 26 Z' +
-    'M37 22 L43 22 L41 32 L35 31 Z',
-  sniper:
-    'M2 15 L16 12 L22 16 L28 16 L28 25 L16 28 L2 27 Z' +
-    'M28 15 L66 15 L66 24 L28 24 Z' +
-    'M34 6 L62 6 Q64 6 64 8 L64 10 Q64 12 62 12 L34 12 Q32 12 32 10 L32 8 Q32 6 34 6 Z' +
-    'M42 12 L45 12 L45 15 L42 15 Z M52 12 L55 12 L55 15 L52 15 Z' +
-    'M66 17 L118 17 L118 20 L66 20 Z' +
-    'M44 24 L51 24 L51 31 L44 31 Z' +
-    'M33 24 L39 24 L37 34 L31 33 Z' +
-    'M80 20 L82 20 L88 37 L86 37 Z M82 20 L84 20 L78 37 L76 37 Z',
-  pistol:
-    'M38 12 L84 12 L84 21 L38 21 Z' +
-    'M84 14 L88 14 L88 19 L84 19 Z' +
-    'M40 21 L54 21 L52 37 L40 37 Q38 37 38 35 Z' +
-    'M54 21 L62 21 Q62 28 56 28 L54 28 L54 25 L56 25 Q59 25 59 21 Z',
-};
 
+/** A gun's picture: the blocky 3D model, seen three-quarters on. */
 export function weaponSvg(id) {
-  return `<svg class="gun" viewBox="0 0 120 40" aria-hidden="true"><path fill="currentColor" fill-rule="nonzero" d="${W[id] || W.rifle}"/></svg>`;
+  return gunSvg(id);
 }
 
 /**

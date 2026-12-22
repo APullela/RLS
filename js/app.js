@@ -6,6 +6,7 @@ import { perm, CHECKS, startPermissions, inAppBrowser, openInBrowserHint } from 
 import { Net, LocalNet, cleanCode } from './net.js';
 import { sfx, unlockAudio, audio, setSound, voice, setVoice, say } from './sound.js';
 import { paintIcons, weaponSvg, icon, topoDataUrl } from './art.js';
+import { Viewmodel } from './guns3d.js';
 import { drawCard, shareBlob } from './card.js';
 
 const $ = (s) => document.querySelector(s);
@@ -26,6 +27,7 @@ let clockOffset = 0;        // host clock minus ours
 const kit = { ammo: WEAPONS[me.weapon].mag, mag: WEAPONS[me.weapon].mag, reloadUntil: 0, reloadMs: 0, medkits: MEDKITS, grenades: GRENADES, armor: 0, healUntil: 0 };
 
 const hostNow = () => Date.now() + clockOffset;
+const vm = new Viewmodel(document.querySelector('#viewmodel')); // the gun in your hands
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /* A token lets the host recognise this player again after a dropped connection or a reload. */
@@ -595,6 +597,7 @@ async function fire() {
   sfx.shoot(myWeaponId());
   vibrate(w.dmg > 40 ? 40 : 15);
   kick();
+  vm.fire();
   renderAmmo();
 
   // Fast weapons use the continuous lock check; slow ones look again to be sure.
@@ -622,6 +625,7 @@ function reload() {
   kit.reloadUntil = now + w.reloadMs;
   kit.reloadMs = w.reloadMs;
   sfx.reload(w.reloadMs);
+  vm.reload(w.reloadMs);
   net.toHost({ t: 'reload' });
   setTimeout(() => { if (kit.reloadUntil && Date.now() >= kit.reloadUntil - 50) { kit.ammo = kit.mag; kit.reloadUntil = 0; renderAmmo(); } }, w.reloadMs);
 }
@@ -1336,7 +1340,11 @@ let lastCountdown = null;
 
 function hudFrame() {
   requestAnimationFrame(hudFrame);
-  if (document.body.dataset.screen !== 'game' || !view) return;
+  const inGame = document.body.dataset.screen === 'game' && !!view;
+  const held = inGame ? mine() : null;
+  if (held) vm.setWeapon(held.weapon);
+  vm.draw(!!held?.alive && (view.phase === 'playing' || view.phase === 'scatter') && zoom <= 1, sensors.heading, sensors.pitch);
+  if (!inGame) return;
   const now = Date.now();
   const h = sensors.heading;
   const tapeW = $('#tape').clientWidth;
