@@ -10,6 +10,8 @@ const LABELS = { camera: 'Camera', location: 'Location', compass: 'Compass', mod
 export const perm = {
   status: Object.fromEntries(CHECKS.map((k) => [k, { state: 'idle', note: '' }])),
   onChange: null,
+  /** Something is blocked that the browser only lets go of when the page reloads. */
+  needsReload: false,
   get allOk() { return CHECKS.every((k) => this.status[k].state === 'ok'); },
   get anyFailed() { return CHECKS.some((k) => this.status[k].state === 'fail'); },
   label: (k) => LABELS[k],
@@ -23,6 +25,10 @@ function set(k, state, note = '') {
 const ua = navigator.userAgent;
 const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isAndroid = /Android/.test(ua);
+const iosSafari = isIOS && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\//.test(ua);
+const androidChrome = isAndroid && /Chrome\//.test(ua) && !/SamsungBrowser|Firefox|EdgA|OPR|YaBrowser/.test(ua);
+const installed = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Apps like Instagram, Snapchat or Messenger open links in a browser that can't use the camera. */
 export function inAppBrowser() {
@@ -35,10 +41,33 @@ export function openInBrowserHint() {
   return isIOS ? 'Tap ••• or the share icon, then "Open in Safari".' : 'Tap ⋮, then "Open in Chrome".';
 }
 
-function blockedHint(what) {
-  if (isIOS) return `Blocked. Tap "aA" in the address bar → Website Settings → allow ${what}, then tap Try again.`;
-  if (isAndroid) return `Blocked. Tap the icon left of the address → Permissions → allow ${what}, then tap Try again.`;
-  return `Blocked. Allow ${what} for this site in your browser settings, then tap Try again.`;
+/**
+ * How to unblock `what` ('Camera' or 'Location'). `again` means Try again has already failed:
+ * the setting is still off somewhere deeper, or the browser wants a reload before it sees the change.
+ */
+function blockedHint(what, again = false) {
+  const lower = what.toLowerCase();
+  if (iosSafari) {
+    const deeper = what === 'Location'
+      ? ' Still blocked after that? In the Settings app → Privacy & Security → Location Services, turn it on and set Safari Websites to While Using the App.'
+      : '';
+    if (installed) return `Blocked. Tap Reload page, then Allow.${deeper}`;
+    // Safari keeps a page's first "no" to the camera until it reloads, so Try again can't help there.
+    if (what === 'Camera') return 'Blocked. Tap aA (or •••) beside the address → Website Settings → Camera → Allow, then tap Reload page.';
+    if (!again) return `Blocked. Tap aA (or •••) beside the address → Website Settings → ${what} → Allow, then tap Try again.`;
+    return `Still blocked. Safari only applies a changed setting after a reload: tap Reload page.${deeper}`;
+  }
+  if (isIOS) {
+    if (!again) return `Blocked. Allow ${lower} for this site in your browser's settings, then tap Try again.`;
+    return `Still blocked. In the iPhone Settings app, find your browser and allow ${what}, then tap Reload page.`;
+  }
+  if (androidChrome) {
+    if (!again) return `Blocked. Tap the icon left of the address → Permissions → turn on ${what}, then tap Try again.`;
+    const phone = what === 'Location' ? 'that Location is switched on for the phone, and ' : '';
+    return `Still blocked. Check ${phone}that Chrome may use it: phone Settings → Apps → Chrome → Permissions → ${what} → Allow. Then tap Reload page.`;
+  }
+  if (!again) return `Blocked. Allow ${lower} for this site in your browser's settings, then tap Try again.`;
+  return `Still blocked. Check your browser's and your device's ${lower} settings, then tap Reload page.`;
 }
 
 let video = null;
@@ -47,13 +76,14 @@ let compassStarted = false;
 /**
  * Start everything. Call it straight from a tap handler, before any await:
  * iOS only shows the motion prompt while the tap is still being handled.
+ * `retry` is true for Try again, when a block that comes straight back needs a different answer.
  */
-export function startPermissions(videoEl) {
+export function startPermissions(videoEl, retry = false) {
   video = videoEl;
   const jobs = [];
   if (perm.status.compass.state !== 'ok') jobs.push(doCompass());
-  if (perm.status.camera.state !== 'ok') jobs.push(doCamera());
-  if (perm.status.location.state !== 'ok') jobs.push(doLocation());
+  if (perm.status.camera.state !== 'ok') jobs.push(doCamera(retry));
+  if (perm.status.location.state !== 'ok') jobs.push(doLocation(retry));
   if (perm.status.model.state !== 'ok') jobs.push(doModel());
   return Promise.allSettled(jobs).then(() => perm.allOk);
 }
@@ -63,20 +93,21 @@ async function doCompass() {
   try {
     await requestOrientationPermission();
   } catch {
+    if (isIOS) perm.needsReload = true;
     set('compass', 'fail', isIOS
-      ? 'Motion & Orientation was denied. Reload the page and tap Allow when asked.'
+      ? 'Motion & Orientation was refused. Tap Reload page, then Allow. If Safari does not ask again, close Safari fully (swipe it away), reopen this page and tap Allow.'
       : blockedHint('Motion sensors'));
     return;
   }
   if (!compassStarted) { startCompass(); compassStarted = true; }
   set('compass', 'wait', 'Waiting for a reading…');
   const t0 = Date.now();
-  while (sensors.heading == null && Date.now() - t0 < 4000) await new Promise((r) => setTimeout(r, 150));
+  while (sensors.heading == null && Date.now() - t0 < 4000) await sleep(150);
   if (sensors.heading == null) set('compass', 'fail', 'No compass reading. This device may not have a compass; phones only.');
   else set('compass', 'ok');
 }
 
-async function doCamera() {
+async function doCamera(retry = false) {
   set('camera', 'wait', 'Asking…');
   if (!navigator.mediaDevices?.getUserMedia) {
     set('camera', 'fail', inAppBrowser() ? `This app's browser can't use the camera. ${openInBrowserHint()}` : 'This browser cannot open the camera. Use Safari or Chrome.');
@@ -93,30 +124,104 @@ async function doCamera() {
     set('camera', 'ok');
   } catch (e) {
     const n = e?.name;
-    if (n === 'NotAllowedError' || n === 'SecurityError') set('camera', 'fail', blockedHint('Camera'));
+    if (n === 'NotAllowedError' || n === 'SecurityError') {
+      if (retry || iosSafari) perm.needsReload = true;
+      set('camera', 'fail', blockedHint('Camera', retry));
+    }
     else if (n === 'NotReadableError') set('camera', 'fail', 'The camera is busy. Close other apps using it, then tap Try again.');
     else if (n === 'NotFoundError' || n === 'OverconstrainedError') set('camera', 'fail', 'No usable camera found.');
     else set('camera', 'fail', e?.message || 'Could not open the camera.');
   }
 }
 
-async function doLocation() {
-  set('location', 'wait', 'Asking…');
+let locRun = 0;        // each attempt at location replaces the one before
+let geoSource = null;  // the geolocation that last worked, when it isn't the page's own
+let geoFrame = null;
+
+/**
+ * Geolocation from a brand-new blank frame. Safari answers every request from a page with that
+ * page's first "no", at once and without asking, even after the setting has been changed.
+ * A new frame has never been refused, so the browser checks the setting again.
+ */
+function freshGeolocation() {
   try {
-    await startGPS();
-    set('location', sensors.pos ? 'ok' : 'wait', sensors.pos ? '' : 'Searching for GPS…');
-    if (!sensors.pos) {
-      const t0 = Date.now();
-      while (!sensors.pos && Date.now() - t0 < 30000) await new Promise((r) => setTimeout(r, 300));
-      set('location', sensors.pos ? 'ok' : 'fail', sensors.pos ? '' : 'No GPS signal yet. Go outside, then tap Try again.');
+    geoFrame?.remove();
+    const f = document.createElement('iframe');
+    f.setAttribute('allow', 'geolocation');
+    f.setAttribute('aria-hidden', 'true');
+    f.tabIndex = -1;
+    f.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none';
+    document.body.append(f);
+    geoFrame = f;
+    return f.contentWindow?.navigator.geolocation || null;
+  } catch { return null; }
+}
+
+/** Starts GPS through g; false if permission was refused. */
+async function gps(g, onDenied) {
+  try { await startGPS(g, onDenied); return true; }
+  catch (e) { if (e.message === 'denied') return false; throw e; }
+}
+
+/** Waits for a fix newer than `since`; false if it times out or a newer attempt took over. */
+async function waitForFix(run, since, ms) {
+  const end = Date.now() + ms;
+  while (run === locRun && !(sensors.pos?.t >= since) && Date.now() < end) await sleep(300);
+  return run === locRun && sensors.pos?.t >= since;
+}
+
+async function doLocation(retry = false) {
+  const run = ++locRun;
+  const current = () => run === locRun;
+  set('location', 'wait', 'Asking…');
+  // Location switched off again mid-game.
+  const onDenied = () => { if (current()) { locRun++; set('location', 'fail', blockedHint('Location')); } };
+  const t0 = Date.now();
+  let started;
+  try {
+    started = await gps(geoSource || navigator.geolocation, onDenied);
+    // A refusal that comes back at once was not asked of the player: it is the browser repeating
+    // an earlier answer. Ask again from a fresh frame, which reads the setting as it is now.
+    if (!started && retry && current() && Date.now() - t0 < 1500) {
+      const g = freshGeolocation();
+      if (g && (started = await gps(g, onDenied))) geoSource = g;
     }
-  } catch {
-    set('location', 'fail', blockedHint('Location'));
+  } catch (e) {
+    if (current()) set('location', 'fail', e?.message || 'Could not start GPS.');
+    return;
   }
+  if (!current()) return;
+  if (!started) {
+    if (retry) perm.needsReload = true;
+    set('location', 'fail', blockedHint('Location', retry));
+    return;
+  }
+  if (sensors.pos?.t >= t0) { set('location', 'ok'); return; }
+  set('location', 'wait', 'Searching for GPS…');
+  if (await waitForFix(run, t0, 30000)) { set('location', 'ok'); return; }
+  if (!current()) return;
+  // The watch keeps running, so the first fix still clears this without a tap.
+  set('location', 'fail', 'No GPS signal yet. Step outside, away from tall buildings; this clears by itself once your phone finds you.');
+  if (await waitForFix(run, t0, Infinity)) set('location', 'ok');
 }
 
 async function doModel() {
   set('model', 'wait', 'Downloading (about 18 MB)…');
   try { await loadModel(); set('model', 'ok'); }
   catch { set('model', 'fail', 'Download failed. Check your connection, then tap Try again.'); }
+}
+
+/* Coming back from the Settings app, or changing the setting from the browser's menu,
+   retries a blocked check by itself, so the player doesn't have to find Try again. */
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && video && perm.status.location.state === 'fail') doLocation(true);
+});
+for (const name of ['geolocation', 'camera']) {
+  navigator.permissions?.query({ name }).then((st) => {
+    st.addEventListener('change', () => {
+      if (!video || st.state === 'denied') return;
+      if (name === 'geolocation' && perm.status.location.state === 'fail') doLocation(true);
+      if (name === 'camera' && perm.status.camera.state === 'fail') doCamera(true);
+    });
+  }).catch(() => { /* this browser can't be asked about it */ });
 }

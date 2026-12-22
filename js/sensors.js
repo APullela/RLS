@@ -62,32 +62,48 @@ export function startCompass() {
   });
 }
 
-let watchId = null, refresh = null;
+let watchId = null, refresh = null, geo = null, gpsRun = 0;
+
+/** Stops watching GPS. */
+export function stopGPS() {
+  gpsRun++;
+  try { if (watchId != null) geo?.clearWatch(watchId); } catch { /* its frame is gone */ }
+  watchId = null;
+  clearInterval(refresh);
+  refresh = null;
+}
 
 /**
- * Starts (or restarts, after a denial was fixed) GPS. Resolves on the first fix or a slow
- * start; rejects if permission is denied. Every fix goes to sensors.onPos.
+ * Starts (or restarts) GPS through `g`: the page's own geolocation unless another is passed in.
+ * Resolves on the first fix or a slow start. If permission is refused it stops asking, so the
+ * browser is not asked again every few seconds, and rejects with 'denied'; a refusal after it has
+ * resolved calls onDenied instead. Every fix goes to sensors.onPos.
  */
-export function startGPS() {
+export function startGPS(g = navigator.geolocation, onDenied = null) {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) { reject(new Error('This browser has no GPS access.')); return; }
-    if (watchId != null) navigator.geolocation.clearWatch(watchId);
-    clearInterval(refresh);
+    if (!g) { reject(new Error('This browser has no GPS access.')); return; }
+    stopGPS();
+    const run = gpsRun;
+    geo = g;
     let settled = false;
     const settle = (fn, v) => { if (!settled) { settled = true; fn(v); } };
     const ok = (p) => {
+      if (run !== gpsRun) return;
       sensors.pos = { lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() };
       sensors.onPos?.(sensors.pos);
       settle(resolve);
     };
     const fail = (err) => {
-      if (err.code === 1) settle(reject, new Error('denied'));
-      else settle(resolve); // timeout or no signal yet: keep watching
+      if (run !== gpsRun) return;
+      if (err.code !== 1) { settle(resolve); return; } // timeout or no signal yet: keep watching
+      stopGPS();
+      if (settled) onDenied?.();
+      else settle(reject, new Error('denied'));
     };
     const opts = { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 };
-    watchId = navigator.geolocation.watchPosition(ok, fail, opts);
+    watchId = g.watchPosition(ok, fail, opts);
     // watchPosition only reports movement; a player standing still must still count as located.
-    refresh = setInterval(() => navigator.geolocation.getCurrentPosition(ok, () => {}, { ...opts, maximumAge: 2000, timeout: 8000 }), 4000);
+    refresh = setInterval(() => g.getCurrentPosition(ok, (e) => { if (e.code === 1) fail(e); }, { ...opts, maximumAge: 2000, timeout: 8000 }), 4000);
   });
 }
 

@@ -255,7 +255,15 @@ async function join() {
 
 /* ================= permissions ================= */
 
-$('#permRetry').addEventListener('click', () => { unlockAudio(); startPermissions(video); });
+$('#permRetry').addEventListener('click', () => { unlockAudio(); startPermissions(video, true); });
+// Some browsers hold on to a "no" until the page reloads. Come back to the same place:
+// a player gets the code filled in; a host's game closes, so check before closing it on anyone.
+$('#permReload').addEventListener('click', () => {
+  if (!net) { location.reload(); return; }
+  const others = net.isHost && !document.body.classList.contains('practice') ? Math.max(0, (view?.players.length || 1) - 1) : 0;
+  if (others && !confirm(`Reloading closes this game for the ${others === 1 ? 'player' : `${others} players`} waiting, and makes a new code. Reload anyway?`)) return;
+  leave(!net.isHost);
+});
 
 perm.onChange = () => {
   renderPerms();
@@ -273,7 +281,11 @@ function renderPerms() {
     const s = perm.status[k];
     return `<li class="perm ${s.state}"><span class="pi">${ICON[s.state]}</span><span class="pl">${perm.label(k)}</span>${s.note ? `<span class="pn">${esc(s.note)}</span>` : ''}</li>`;
   }).join('');
-  $('#permRetry').hidden = !perm.anyFailed;
+  $('#permActions').hidden = !perm.anyFailed;
+  $('#permReload').hidden = !perm.needsReload;
+  // When only a reload will help, that is the button to press.
+  $('#permReload').classList.toggle('primary', perm.needsReload);
+  $('#permRetry').classList.toggle('primary', !perm.needsReload);
   setMsg($('#permHint'), perm.allOk ? 'All set. Wave your phone in a figure 8 to calibrate the compass.' : '');
 }
 
