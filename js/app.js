@@ -1203,7 +1203,9 @@ function hudFrame() {
     let rel = ((b - h + 540) % 360) - 180;
     const half = tapeW / 2 / PPD - 4;
     if (!edge && Math.abs(rel) > half) return; // only when in view
-    rel = Math.max(-half, Math.min(half, rel));
+    // Off to the side: pin it inside the tape's faded ends, with an arrow the way to turn.
+    const lim = half - 18;
+    if (Math.abs(rel) > lim) { label = rel < 0 ? `‹ ${label}` : `${label} ›`; rel = Math.sign(rel) * lim; }
     marks += `<b class="${cls}" style="left:${tapeW / 2 + rel * PPD}px;${color ? `--c:${color};border-bottom-color:${color}` : ''}"><small>${label}</small></b>`;
   };
   if (scanData && scanData.until > hostNow()) {
