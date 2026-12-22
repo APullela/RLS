@@ -1485,7 +1485,8 @@ function renderGame() {
     .map((p) => {
       const mate = teams && p.team === m.team;
       const status = p.away ? 'AWAY' : p.alive ? p.hp : p.connected ? 'DOWN' : 'LEFT';
-      const lv = view.settings.mode === 'gun' ? `<i class="lv">L${gunLevel(p)}</i>` : view.settings.mode === 'hill' ? `<i class="lv">${p.stats.hill || 0}s</i>` : '';
+      const king = view.hill && view.hill.holder != null && (teams ? view.hill.holder === p.team : view.hill.holder === p.id);
+      const lv = view.settings.mode === 'gun' ? `<i class="lv">L${gunLevel(p)}</i>` : view.settings.mode === 'hill' ? `<i class="lv${king ? ' king' : ''}">${king ? icon('flag') : ''}${p.stats.hill || 0}s</i>` : '';
       return `<li class="${p.alive ? '' : 'dead'} ${mate ? 'mate' : ''}"${teams ? ` style="--tc:${TEAMS[p.team].hex}"` : ''}><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${mate ? '◆ ' : ''}${esc(p.name)} ${lv}<b>${status}</b></li>`;
     })
     .join('');

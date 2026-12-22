@@ -666,8 +666,9 @@ const north = { heading: 0, person: true, hue: null };
   g.ref.handle('H', { t: 'start' });
   g.advance(20000);
   g.ref.handle('H', { t: 'shot', ...north, head: true });
-  const f = g.last('A', 'feed');
+  const f = g.inbox.get('A').filter((m) => m.t === 'feed' && m.kill).at(-1);
   assert.equal(g.p('A').alive, false, 'a sniper headshot is one shot');
+  assert.ok(g.inbox.get('A').some((m) => m.t === 'feed' && m.text === 'First blood: H'), 'first blood is news for everyone');
   assert.deepEqual(f.kill, { by: 'H', byId: 'H', byColor: g.p('H').color, to: 'A', toId: 'A', toColor: g.p('A').color, weapon: 'sniper', head: true });
   assert.match(f.text, /H ⊕ A \(Sniper\)/, 'plain text too, for older clients');
 }

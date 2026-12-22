@@ -595,8 +595,8 @@ export class Referee {
       }
       this.feed(`${killer.name} claimed the bounty on ${target.name}`);
     }
-    if (!this.firstBlood) { this.firstBlood = true; list.push('First blood'); }
-    if (killer.lastKilledBy === target.id) { killer.lastKilledBy = null; list.push('Payback'); }
+    if (!this.firstBlood) { this.firstBlood = true; list.push('First blood'); this.feed(`First blood: ${killer.name}`); }
+    if (killer.lastKilledBy === target.id) { killer.lastKilledBy = null; list.push('Payback'); this.feed(`${killer.name} got payback on ${target.name}`); }
     if (head) list.push('Headshot');
     if (dist >= LONG_SHOT_M) list.push('Long shot');
     if (list.length) this.send(killer.id, { t: 'medals', list, dist: dist ?? null, hp: bounty ? BOUNTY_HP : 0 });

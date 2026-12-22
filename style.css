@@ -396,6 +396,8 @@ em.wins svg { width: 11px; height: 11px; }
 .seg-mode button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .note { padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(255, 159, 10, 0.35); background: rgba(255, 159, 10, 0.08); color: #ffd9a0; font-size: 13px; }
 #scoreList .lv { font: 700 10px var(--mono); font-style: normal; color: #000; background: var(--accent2); border-radius: 3px; padding: 1px 4px; }
+#scoreList .lv.king { display: inline-flex; align-items: center; gap: 2px; background: #ffd60a; box-shadow: 0 0 8px rgba(255, 214, 10, 0.8); }
+#scoreList .lv.king svg { width: 10px; height: 10px; }
 
 .start-bar {
   position: sticky; bottom: 0; z-index: 2;
