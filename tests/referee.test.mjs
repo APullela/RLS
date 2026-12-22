@@ -536,3 +536,19 @@ console.log('all referee tests passed');
   g.advance(1500);
   assert.equal(g.last('H', 'mates'), undefined, 'free-for-all has no teammates');
 }
+
+// The host can remove a player from the lobby; nobody else can, and not once the round is on
+{
+  const g = setup({ players: ['H', 'A', 'B'] });
+  assert.equal(g.ref.handle('A', { t: 'remove', id: 'B' }), undefined);
+  assert.ok(g.p('B'), 'only the host removes players');
+  assert.deepEqual(g.ref.handle('H', { t: 'remove', id: 'B' }), { kick: 'B' });
+  assert.equal(g.p('B'), undefined);
+  assert.match(g.last('B', 'reject').text, /removed/);
+  assert.equal(g.last('A', 'state').players.length, 2, 'everyone sees them gone');
+  assert.equal(g.ref.handle('H', { t: 'remove', id: 'H' }), undefined, "the host can't remove themself");
+  g.ref.handle('H', { t: 'start' });
+  assert.equal(g.ref.phase, 'scatter');
+  assert.equal(g.ref.handle('H', { t: 'remove', id: 'A' }), undefined, 'not once the round is on');
+  assert.ok(g.p('A'));
+}

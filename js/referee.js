@@ -179,6 +179,7 @@ export class Referee {
         return;
       }
       case 'start': return isHost && this.start(now);
+      case 'remove': return isHost ? this.remove(msg.id) : undefined;
       case 'again':
         if (!isHost || this.phase !== 'over') return;
         this.phase = 'lobby';
@@ -528,6 +529,17 @@ export class Referee {
     this.feed(`${p.name} ${why}`);
     this.checkEnd(this.now());
     this.push();
+  }
+
+  /** The host takes a player out of the lobby (say, a phone stuck in setup). Returns who to disconnect. */
+  remove(id) {
+    const p = this.players.get(id);
+    if (!p || id === this.hostId || this.phase !== 'lobby') return undefined;
+    this.send(id, { t: 'reject', text: 'The host removed you from this game.' });
+    this.players.delete(id);
+    this.feed(`${p.name} was removed`);
+    this.push();
+    return { kick: id };
   }
 
   /** Same player, new connection (reloaded page, dropped signal, locked phone). */

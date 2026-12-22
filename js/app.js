@@ -307,6 +307,11 @@ $('#shareBtn').addEventListener('click', async () => {
 });
 
 $('#startBtn').addEventListener('click', () => net.toHost({ t: 'start' }));
+$('#playerList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-kick]');
+  const p = b && view?.players.find((q) => q.id === b.dataset.kick);
+  if (p && confirm(`Remove ${p.name} from the game?`)) net.toHost({ t: 'remove', id: p.id });
+});
 $('#teamBtn').addEventListener('click', () => net.toHost({ t: 'team' }));
 $('#leaveBtn').addEventListener('click', leave);
 $('#exitBtn').addEventListener('click', leave);
@@ -431,6 +436,7 @@ function renderLobby() {
         <span class="pmeta">${weaponSvg(p.weapon)}${WEAPONS[p.weapon].name} · ${COLORS[p.color].name}</span>
       </span>
       <span class="pstate ${p.ready ? 'ok' : ''}">${p.ready ? 'Ready' : 'Setting up'}</span>
+      ${net.isHost && p.id !== me.id ? `<button class="pkick" data-kick="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">×</button>` : ''}
     </li>`).join(''));
 
   if (view.practice) {
@@ -439,13 +445,15 @@ function renderLobby() {
     setMsg($('#lobbyMsg'), m?.ready ? `Drone hunt: 90 seconds to shoot down as many drones as you can${best ? ` (your best: ${best})` : ''}. Tap Start.` : 'Finishing setup…');
   } else if (net.isHost) {
     const notReady = players.filter((p) => !p.ready).length;
+    const othersNotReady = players.filter((p) => !p.ready && p.id !== me.id).length;
     const oneTeam = teams && new Set(players.map((p) => p.team)).size < 2;
     $('#startBtn').disabled = players.length < 2 || notReady > 0 || oneTeam;
     setMsg($('#lobbyMsg'),
       players.length < 2 ? 'Waiting for at least one more player…'
-        : notReady ? `Waiting for ${notReady} player${notReady > 1 ? 's' : ''} to finish setting up…`
-          : oneTeam ? 'Both teams need at least one player.'
-            : 'Everyone is ready.');
+        : othersNotReady ? `Waiting for ${othersNotReady} player${othersNotReady > 1 ? 's' : ''} to finish setting up… Stuck? Tap × to remove them.`
+          : !m?.ready ? 'Finish your own setup above, then start.'
+            : oneTeam ? 'Both teams need at least one player.'
+              : 'Everyone is ready.');
   } else {
     setMsg($('#lobbyMsg'), 'Waiting for the host to start…');
   }
@@ -1573,6 +1581,10 @@ async function onHostGone(fromNet = null, final = false) {
 const handlers = {
   onServerMsg,
   onHostGone,
-  onHostMsg: (from, msg) => { if (ref?.handle(from, msg) === 'kick') net.kick(from); },
+  onHostMsg: (from, msg) => {
+    const r = ref?.handle(from, msg);
+    if (r === 'kick') net.kick(from);
+    else if (r?.kick) net.kick(r.kick);
+  },
   onLeave: (id) => ref?.drop(id, 'left'),
 };
