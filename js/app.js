@@ -91,6 +91,29 @@ if (prevSession) {
     join();
   });
 }
+// Installing to the home screen runs the game fullscreen, with no browser bars.
+const standalone = matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches || navigator.standalone;
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  installEvt = e;
+  $('#installBtn').hidden = false;
+});
+$('#installBtn').addEventListener('click', async () => {
+  if (installEvt) {
+    installEvt.prompt();
+    await installEvt.userChoice.catch(() => {});
+    installEvt = null;
+    $('#installBtn').hidden = true;
+  } else {
+    $('#installHint').hidden = false;
+  }
+});
+if (!standalone && /iPhone|iPad|iPod/.test(navigator.userAgent) && !inAppBrowser()) {
+  $('#installBtn').hidden = false;
+  $('#installHint').textContent = 'In Safari, tap Share, then Add to Home Screen. The game then opens fullscreen.';
+}
+
 $('#soundToggle').checked = audio.on;
 $('#soundToggle').addEventListener('change', (e) => { setSound(e.target.checked); unlockAudio(); sfx.beep(); });
 

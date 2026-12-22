@@ -261,6 +261,8 @@ button.wide [data-icon] { color: var(--accent); }
 .steps b { display: block; font-family: var(--display); color: var(--text); font-size: 15px; }
 .home-foot { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; padding-top: 6px; }
 .home-foot .hint { font-size: 12px; }
+.foot-row { display: flex; align-items: center; gap: 14px; }
+.foot-row button [data-icon] { width: 14px; height: 14px; }
 
 /* ---------- lobby ---------- */
 
