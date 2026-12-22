@@ -231,6 +231,10 @@ button.wide [data-icon] { color: var(--accent); }
 }
 .practice > [data-icon] { width: 40px; height: 40px; padding: 9px; border-radius: 6px; background: rgba(255, 159, 10, 0.15); color: var(--accent2); }
 .practice b { display: block; font-size: 16px; }
+.record { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.record > div { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 8px; text-align: center; }
+.record b { display: block; font: 700 22px var(--display); color: #fff; }
+.record small { font-size: 11px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
 .practice small { display: block; font-family: system-ui, sans-serif; font-weight: 500; letter-spacing: 0; color: var(--muted); font-size: 13px; }
 .practice em { font-style: normal; font-size: 26px; color: var(--accent2); }
 
@@ -731,7 +735,7 @@ body.scoped #scope { display: block; }
 #deadCam { width: min(220px, 58vw, 32vh); }
 #deadCam img { transform: rotate(-2deg); animation: camIn 0.35s ease-out; }
 @keyframes camIn { from { opacity: 0; transform: rotate(-6deg) scale(1.12); } }
-.killcam.final { width: min(240px, 64vw); }
+.killcam.final { width: min(240px, 64vw, 30vh); }
 .killcam.final img { border-color: rgba(255, 214, 10, 0.5); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6), 0 0 0 4px rgba(255, 214, 10, 0.12); }
 .tagstrip { text-align: left; }
 .tagstrip .strip { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 4px; }

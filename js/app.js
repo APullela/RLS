@@ -1387,6 +1387,38 @@ function renderGame() {
 }
 
 let lastPhase = null;
+/* ================= service record (this phone, all rounds) ================= */
+const CAREER_KEY = 'camtag-career';
+let careerRound = null;
+function loadCareer() {
+  try { return { rounds: 0, wins: 0, kills: 0, deaths: 0, shots: 0, hits: 0, heads: 0, longest: 0, ...JSON.parse(localStorage.getItem(CAREER_KEY) || '{}') }; }
+  catch { return { rounds: 0, wins: 0, kills: 0, deaths: 0, shots: 0, hits: 0, heads: 0, longest: 0 }; }
+}
+/** Adds a finished multiplayer round to the record, once. */
+function recordRound(won) {
+  const m = mine();
+  if (!m || view.practice || careerRound === view.phaseEnds) return;
+  careerRound = view.phaseEnds;
+  const c = loadCareer(), s = m.stats;
+  c.rounds++; if (won) c.wins++;
+  c.kills += s.kills; c.deaths += s.deaths; c.shots += s.shots; c.hits += s.hits; c.heads += s.heads;
+  c.longest = Math.max(c.longest, s.longest);
+  localStorage.setItem(CAREER_KEY, JSON.stringify(c));
+}
+function renderRecord() {
+  const c = loadCareer();
+  const best = Number(localStorage.getItem('camtag-best')) || 0;
+  $('#record').hidden = !c.rounds && !best;
+  const kd = c.deaths ? (c.kills / c.deaths).toFixed(1) : String(c.kills);
+  const acc = c.shots ? `${Math.round((c.hits / c.shots) * 100)}%` : '–';
+  const tile = (v, l) => `<div><b>${v}</b><small>${l}</small></div>`;
+  $('#recordStats').innerHTML = [
+    tile(c.wins, `win${c.wins === 1 ? '' : 's'} of ${c.rounds}`), tile(c.kills, 'kills'), tile(kd, 'K/D'),
+    tile(acc, 'accuracy'), tile(c.longest ? `${c.longest} m` : '–', 'longest hit'), tile(best, 'drone best'),
+  ].join('');
+}
+renderRecord();
+
 function roundEndSound() {
   const m = mine();
   let won;
@@ -1394,6 +1426,7 @@ function roundEndSound() {
   else if (view.settings.teams === 2) won = view.winnerTeam != null && view.winnerTeam === m?.team;
   else won = view.winner === me.id;
   const draw = !view.practice && view.winner == null && view.winnerTeam == null;
+  recordRound(won);
   if (won) { sfx.win(); vibrate([60, 40, 60, 40, 160]); } else if (draw) sfx.beep(true); else sfx.lose();
   setTimeout(() => say(view.practice ? (won ? 'New record' : 'Time') : won ? 'Victory' : draw ? 'Draw' : 'Defeat'), 700); // after the fanfare starts
 }
