@@ -3,7 +3,7 @@
 
 import {
   COLORS, MAX_PLAYERS, WEAPONS, DEFAULT_WEAPON, MODES, MEDKITS, HEAL_MS, HEAL_HP,
-  SIDEARM, SWAP_MS, RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER, DRONE, PRACTICE_MS,
+  SIDEARM, SWAP_MS, RESPAWN_MS, PROTECT_MS, ZONE_DPS, UAV_MS, STALE_MS, GRENADES, GRENADE, ARMOR_MAX, DROP, GUN_ORDER, DRONE, PRACTICE_MS, HILL,
   droneBearing, angDiff, resolveShot, damageAt, distance, bearing, zoneRadius, nearestColor, destination, grenadeDamage,
 } from './rules.js';
 
@@ -71,7 +71,7 @@ export class Referee {
   announce(id, text, kind = 'info', sub) { this.send(id, { t: 'announce', text, kind, ...(sub ? { sub } : {}) }); }
   get teams() { return this.settings.teams === 2; }
   get gunGame() { return this.settings.mode === 'gun'; }
-  get respawns() { return this.settings.mode === 'dm' || this.gunGame; }
+  get respawns() { return this.settings.mode === 'dm' || this.settings.mode === 'hill' || this.gunGame; }
   /** Gun game: the player who has scored the final kill, if anyone. */
   gunWinner(ps) { return this.gunGame ? ps.find((p) => p.level >= GUN_ORDER.length) : null; }
   foes(a, b) { return a.id !== b.id && (!this.teams || a.team !== b.team); }
@@ -105,7 +105,7 @@ export class Referee {
   }
 
   resetStats(p) {
-    p.stats = { shots: 0, hits: 0, heads: 0, dmg: 0, kills: 0, deaths: 0, longest: 0 };
+    p.stats = { shots: 0, hits: 0, heads: 0, dmg: 0, kills: 0, deaths: 0, longest: 0, hill: 0 };
     p.lastKilledBy = null;
     p.uavUntil = 0;
     p.protectedUntil = 0;
@@ -120,6 +120,7 @@ export class Referee {
       phaseEnds: this.phaseEnds,
       endsAt: this.endsAt,
       zone: this.zone,
+      hill: this.hill ? { lat: this.hill.lat, lon: this.hill.lon, r: this.hill.r, holder: this.hillHolder, contested: this.hillContested, score: this.hillScore, target: HILL.target } : null,
       drops: this.drops.map((d) => ({ id: d.id, lat: d.lat, lon: d.lon, until: d.until })),
       winner: this.winner,
       winnerTeam: this.winnerTeam,
@@ -255,7 +256,7 @@ export class Referee {
   /** Back to the lobby after a round: departed players go, everyone else gets their own weapon back. */
   toLobby() {
     this.phase = 'lobby';
-    this.winner = null; this.winnerTeam = null; this.zone = null; this.endsAt = 0; this.drops = [];
+    this.winner = null; this.winnerTeam = null; this.zone = null; this.endsAt = 0; this.drops = []; this.hill = null;
     for (const q of this.list()) if (!q.connected) this.players.delete(q.id);
     this.list().forEach((q) => {
       if (q.pick) q.weapon = q.pick; // gun game swapped weapons: give back each player's own choice
@@ -284,6 +285,8 @@ export class Referee {
     this.zone = null;
     this.drops = [];
     this.firstBlood = false;
+    this.hill = null; this.hillScore = [0, 0]; this.hillHolder = null; this.hillContested = false; this.lastHillTick = 0;
+    if (this.settings.mode === 'hill') this.placeHill();
     this.nextDropAt = this.phaseEnds + DROP.firstMs;
     this.drones = [];
     this.nextDroneAt = this.phaseEnds + DRONE.firstMs;
@@ -671,6 +674,13 @@ export class Referee {
         const tie = !champ && ranked[1] && ranked[1].level === ranked[0].level && ranked[1].stats.kills === ranked[0].stats.kills && ranked[1].stats.deaths === ranked[0].stats.deaths;
         this.winner = champ ? champ.id : tie ? null : ranked[0]?.id ?? null;
       }
+    } else if (this.settings.mode === 'hill') {
+      const top = [...connected].sort((a, b) => b.stats.hill - a.stats.hill || b.stats.kills - a.stats.kills);
+      over = (top[0]?.stats.hill ?? 0) >= HILL.target || now >= this.endsAt || connected.length <= 1;
+      if (over) {
+        const tie = top[1] && top[1].stats.hill === top[0].stats.hill && top[1].stats.kills === top[0].stats.kills;
+        this.winner = tie ? null : top[0]?.id ?? null;
+      }
     } else if (this.settings.mode === 'dm') {
       over = now >= this.endsAt || connected.length <= 1;
       if (over) {
@@ -705,6 +715,12 @@ export class Referee {
     if (champ) {
       over = true;
       winner = champ.team;
+    } else if (this.settings.mode === 'hill') {
+      const s = this.hillScore;
+      if (s[0] >= HILL.target || s[1] >= HILL.target || now >= this.endsAt || present.size < 2) {
+        over = true;
+        winner = present.size < 2 ? [...present][0] ?? null : s[0] === s[1] ? null : s[0] > s[1] ? 0 : 1;
+      }
     } else if (this.respawns) {
       if (now >= this.endsAt || present.size < 2) {
         over = true;
@@ -786,6 +802,7 @@ export class Referee {
       }
       this.tickDrops(now);
       if (this.practice) this.tickDrones(now);
+      if (this.settings.mode === 'hill' && !this.practice) this.tickHill(now);
       this.checkEnd(now);
     }
     if (this.teams && (this.phase === 'playing' || this.phase === 'scatter') && now - this.lastMates >= 1000) {
@@ -794,6 +811,40 @@ export class Referee {
     }
 
     if (this.dirty) this.push();
+  }
+
+  /** King of the hill: the hill goes where the players are when the round starts. */
+  placeHill() {
+    const located = this.list().filter((q) => q.pos);
+    if (!located.length) return;
+    const lat = located.reduce((a, q) => a + q.pos.lat, 0) / located.length;
+    const lon = located.reduce((a, q) => a + q.pos.lon, 0) / located.length;
+    this.hill = { lat, lon, r: HILL.r };
+    this.dirty = true;
+  }
+
+  /** Once a second: whoever is alone on the hill (or one team) scores a second; two sides on it is contested. */
+  tickHill(now) {
+    if (!this.hill) { this.placeHill(); return; }
+    if (now - this.lastHillTick < 1000) return;
+    this.lastHillTick = now;
+    const on = this.list().filter((q) => q.alive && q.connected && q.pos && now - q.pos.t <= STALE_MS
+      && distance(q.pos, this.hill) - Math.min(q.pos.acc, 10) / 2 <= this.hill.r);
+    const sides = new Set(on.map((q) => (this.teams ? q.team : q.id)));
+    const holder = sides.size === 1 ? [...sides][0] : null;
+    const contested = sides.size > 1;
+    if (holder != null) {
+      for (const q of on) q.stats.hill++;
+      if (this.teams) this.hillScore[holder]++;
+    }
+    if (holder != null && holder !== this.hillHolder) {
+      this.feed(`${this.teams ? `Team ${TEAMS[holder].name}` : this.players.get(holder).name} took the hill`);
+      for (const q of on) this.announce(q.id, 'Hill captured', 'hill', 'Stay on it to score');
+    }
+    if (contested && !this.hillContested) for (const q of on) this.announce(q.id, 'Contested!', 'hill', 'Nobody scores until one side holds it');
+    this.hillHolder = holder;
+    this.hillContested = contested;
+    this.dirty = true;
   }
 
   /** Supply crates: spawn near the players (inside the zone in battle royale), first to reach one claims it. */

@@ -44,7 +44,15 @@ const mine = () => view?.players.find((p) => p.id === me.id);
 const myWeaponId = () => mine()?.weapon || me.weapon;
 const myWeapon = () => WEAPONS[myWeaponId()];
 const vibrate = (p) => navigator.vibrate?.(p);
-const respawnMode = () => view?.settings.mode === 'dm' || view?.settings.mode === 'gun';
+const respawnMode = () => ['dm', 'gun', 'hill'].includes(view?.settings.mode);
+/** King of the hill: this player's score (their team's, in a team game) and whether they hold it now. */
+function hillStatus(m = mine()) {
+  const hl = view?.hill;
+  if (!hl || !m) return null;
+  const teams = view.settings.teams === 2;
+  const rival = teams ? hl.score[1 - m.team] : Math.max(0, ...view.players.filter((p) => p.id !== m.id).map((p) => p.stats.hill || 0));
+  return { score: teams ? hl.score[m.team] : m.stats.hill || 0, rival, holding: teams ? hl.holder === m.team : hl.holder === m.id, target: hl.target };
+}
 const gunLevel = (p) => Math.min((p?.level || 0) + 1, GUN_ORDER.length);
 
 /* ================= screens ================= */
@@ -1023,7 +1031,7 @@ $('#pingBtn').addEventListener('click', () => {
 let mates = null;
 const liveMates = (now) => (mates && now - mates.t < 3500 && view?.settings.teams === 2 && (view.phase === 'playing' || view.phase === 'scatter') ? mates.list : []);
 
-function drawRadar(now, h, zoneInfo) {
+function drawRadar(now, h, zoneInfo, hillInfo) {
   if (now - lastRadar < 60) return;
   lastRadar = now;
   const css = radarCv.clientWidth;
@@ -1075,6 +1083,17 @@ function drawRadar(now, h, zoneInfo) {
     g.fillStyle = 'rgba(90, 200, 250, 0.14)'; g.fill('evenodd');
     g.beginPath(); g.arc(zx, zy, zr, 0, Math.PI * 2);
     g.lineWidth = 2 * dpr; g.strokeStyle = 'rgba(90, 200, 250, 0.9)'; g.stroke();
+  }
+  if (fresh && hillInfo && view.hill) {
+    const hot = view.hill.contested;
+    const [hx, hy] = xy(hillInfo.b, hillInfo.d, false);
+    g.beginPath(); g.arc(hx, hy, Math.max(4 * dpr, hillInfo.r * scale), 0, Math.PI * 2);
+    g.fillStyle = hot ? `rgba(255, 69, 58, ${0.22 + 0.12 * Math.sin(now / 150)})` : 'rgba(255, 214, 10, 0.2)'; g.fill();
+    g.lineWidth = 2 * dpr; g.strokeStyle = hot ? '#ff453a' : '#ffd60a'; g.stroke();
+    if (hillInfo.d > RADAR_RANGE) { // off the radar: a marker on the rim
+      const [ex, ey] = xy(hillInfo.b, hillInfo.d);
+      g.beginPath(); g.arc(ex, ey, 4 * dpr, 0, Math.PI * 2); g.fillStyle = '#ffd60a'; g.fill();
+    }
   }
   if (fresh && view.phase === 'playing') {
     for (const d of view.drops || []) {
@@ -1256,6 +1275,13 @@ function hudFrame() {
     const p = view.players.find((q) => q.id === wt.id);
     place(wt.bearing, 'wanted', `WANTED ${esc((p?.name || wt.name || '').slice(0, 8))} ~${wt.dist}m`);
   }
+  let hillInfo = null;
+  if (view.hill && sensors.pos) {
+    const hl = view.hill;
+    hillInfo = { d: distance(sensors.pos, hl), b: bearing(sensors.pos, hl), r: hl.r };
+    hillInfo.on = hillInfo.d - Math.min(sensors.pos.acc, 10) / 2 <= hl.r; // the referee's own test
+    if (view.phase === 'playing' || view.phase === 'scatter') place(hillInfo.b, 'hill', hillInfo.on ? 'hill' : `hill ${Math.round(hillInfo.d)}m`);
+  }
   if (scanData && scanData.until > hostNow()) {
     for (const t of scanData.targets) place(t.bearing, '', `${t.dist}m`, COLORS[t.color]?.hex);
   }
@@ -1283,7 +1309,7 @@ function hudFrame() {
     if (view.phase === 'playing' || view.phase === 'scatter') place(b, 'zone', 'zone');
   }
   $('#tapeMarks').innerHTML = marks;
-  drawRadar(now, h, zoneInfo);
+  drawRadar(now, h, zoneInfo, hillInfo);
   drawDrones(h);
 
   const ca = sensors.headingAcc; // only iPhones report this
@@ -1336,7 +1362,9 @@ function hudFrame() {
       pill.classList.toggle('hot', s <= 10);
     } else if (view.endsAt && view.phase === 'playing') {
       const s = Math.max(0, Math.round((view.endsAt - hostNow()) / 1000));
-      const extra = view.settings.mode === 'br' ? ` · ${alive} left` : view.settings.mode === 'gun' ? ` · LV ${gunLevel(mine())}/${GUN_ORDER.length}` : '';
+      const hs = hillStatus();
+      const extra = view.settings.mode === 'br' ? ` · ${alive} left` : view.settings.mode === 'gun' ? ` · LV ${gunLevel(mine())}/${GUN_ORDER.length}`
+        : hs ? ` · ${hs.score}–${hs.rival}` : ''; // you against the best of the rest
       pill.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${extra}`;
       pill.classList.toggle('hot', s <= 30);
     } else {
@@ -1347,9 +1375,23 @@ function hudFrame() {
 
   // zone guidance
   const zm = $('#zoneMsg');
-  if (zoneInfo && view.phase !== 'over' && mine()?.alive) {
+  const hs = hillStatus();
+  if (hillInfo && hs && view.phase === 'playing' && mine()?.alive) {
+    const on = hillInfo.on, hot = on && view.hill.contested;
+    zm.hidden = false;
+    zm.classList.add('hill');
+    zm.classList.toggle('out', hot);
+    zm.classList.toggle('held', hs.holding);
+    $('#zoneEdge').classList.remove('on');
+    $('#zoneArrow').hidden = on;
+    $('#zoneArrow').style.transform = h == null ? '' : `rotate(${hillInfo.b - h}deg)`;
+    $('#zoneText').textContent = hs.holding ? `Holding the hill · ${hs.score}/${hs.target}`
+      : hot ? 'Contested: clear them off' : on ? 'On the hill' : `Hill ${Math.max(1, Math.round(hillInfo.d - hillInfo.r))} m · ${hs.score}/${hs.target}`;
+  } else if (zoneInfo && view.phase !== 'over' && mine()?.alive) {
     const out = zoneInfo.d > zoneInfo.r;
     zm.hidden = false;
+    zm.classList.remove('hill', 'held');
+    $('#zoneArrow').hidden = false;
     zm.classList.toggle('out', out);
     $('#zoneEdge').classList.toggle('on', out);
     $('#zoneArrow').style.transform = h == null ? '' : `rotate(${zoneInfo.b - h}deg)`;
@@ -1412,7 +1454,7 @@ function renderGame() {
     .map((p) => {
       const mate = teams && p.team === m.team;
       const status = p.away ? 'AWAY' : p.alive ? p.hp : p.connected ? 'DOWN' : 'LEFT';
-      const lv = view.settings.mode === 'gun' ? `<i class="lv">L${gunLevel(p)}</i>` : '';
+      const lv = view.settings.mode === 'gun' ? `<i class="lv">L${gunLevel(p)}</i>` : view.settings.mode === 'hill' ? `<i class="lv">${p.stats.hill || 0}s</i>` : '';
       return `<li class="${p.alive ? '' : 'dead'} ${mate ? 'mate' : ''}"${teams ? ` style="--tc:${TEAMS[p.team].hex}"` : ''}><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${mate ? '◆ ' : ''}${esc(p.name)} ${lv}<b>${status}</b></li>`;
     })
     .join('');
@@ -1536,7 +1578,8 @@ function renderResults() {
   const acc = (p) => (p.stats.shots ? Math.round((p.stats.hits / p.stats.shots) * 100) : 0);
   const champ = $('#champ');
   const avatar = (p) => `<span class="av" style="--c:${COLORS[p.color].hex}">${esc(initials(p.name))}</span>`;
-  const stat = (p) => `${p.stats.kills} kill${p.stats.kills === 1 ? '' : 's'} · ${p.stats.dmg} damage`;
+  const hillMode = view.settings.mode === 'hill';
+  const stat = (p) => (hillMode ? `${p.stats.hill || 0} s on the hill · ` : '') + `${p.stats.kills} kill${p.stats.kills === 1 ? '' : 's'}` + (hillMode ? '' : ` · ${p.stats.dmg} damage`);
   if (teams && view.winnerTeam != null) {
     const t = TEAMS[view.winnerTeam];
     const squad = players.filter((p) => p.team === view.winnerTeam);
@@ -1549,10 +1592,11 @@ function renderResults() {
   const iWon = teams ? view.winnerTeam != null && view.winnerTeam === mine()?.team : w?.id === me.id;
   $('#overOverlay').classList.toggle('won', iWon);
   const ranked = [...players].sort((a, b) =>
-    (b.id === view.winner) - (a.id === view.winner) || (view.settings.mode === 'gun' ? (b.level || 0) - (a.level || 0) : 0) || b.stats.kills - a.stats.kills || a.stats.deaths - b.stats.deaths || b.stats.dmg - a.stats.dmg);
-  $('#results').innerHTML = `<tr><th>#</th><th>Player</th><th>K</th><th>D</th><th>Dmg</th><th>Acc</th><th>HS</th></tr>` +
+    (b.id === view.winner) - (a.id === view.winner) || (view.settings.mode === 'gun' ? (b.level || 0) - (a.level || 0) : 0)
+    || (hillMode ? (b.stats.hill || 0) - (a.stats.hill || 0) : 0) || b.stats.kills - a.stats.kills || a.stats.deaths - b.stats.deaths || b.stats.dmg - a.stats.dmg);
+  $('#results').innerHTML = `<tr><th>#</th><th>Player</th>${hillMode ? '<th>Hill</th>' : ''}<th>K</th><th>D</th><th>Dmg</th><th>Acc</th>${hillMode ? '' : '<th>HS</th>'}</tr>` +
     ranked.map((p, i) => `<tr class="${p.id === me.id ? 'me' : ''}"><td>${i + 1}</td><td><span class="dot" style="--c:${COLORS[p.color].hex}"></span>${esc(p.name)}${winsBadge(p)}</td>
-      <td>${p.stats.kills}</td><td>${p.stats.deaths}</td><td>${p.stats.dmg}</td><td>${acc(p)}%</td><td>${p.stats.heads}</td></tr>`).join('');
+      ${hillMode ? `<td>${p.stats.hill || 0}s</td>` : ''}<td>${p.stats.kills}</td><td>${p.stats.deaths}</td><td>${p.stats.dmg}</td><td>${acc(p)}%</td>${hillMode ? '' : `<td>${p.stats.heads}</td>`}</tr>`).join('');
 
   const gun = view.settings.mode === 'gun';
   const wt = view.winnerTeam;
@@ -1564,10 +1608,10 @@ function renderResults() {
     gold: teams ? wt != null : !!w,
     photo: $('#finalCam').hidden ? null : $('#finalCam img').getAttribute('src'),
     caption: $('#finalCam figcaption').textContent,
-    head: gun ? ['Player', 'Lv', 'K', 'D'] : ['Player', 'K', 'D', 'Dmg'],
+    head: gun ? ['Player', 'Lv', 'K', 'D'] : hillMode ? ['Player', 'Hill', 'K', 'D'] : ['Player', 'K', 'D', 'Dmg'],
     rows: ranked.map((p, i) => ({
       rank: i + 1, name: p.name, color: COLORS[p.color].hex, me: p.id === me.id,
-      cells: gun ? [gunLevel(p), p.stats.kills, p.stats.deaths] : [p.stats.kills, p.stats.deaths, p.stats.dmg],
+      cells: gun ? [gunLevel(p), p.stats.kills, p.stats.deaths] : hillMode ? [`${p.stats.hill || 0}s`, p.stats.kills, p.stats.deaths] : [p.stats.kills, p.stats.deaths, p.stats.dmg],
     })),
   });
 
@@ -1683,6 +1727,7 @@ function onServerMsg(msg) {
       else if (msg.kind === 'drop') { sfx.drop(); banner(msg.text, 'drop', 'Follow the green marker on your compass', 2400); say('Supply drop'); }
       else if (msg.kind === 'level') { sfx.streak(); vibrate([40, 30, 40]); banner(msg.text, 'streak', msg.sub || '', 2200); say(msg.text.replace(':', '.')); }
       else if (msg.text === 'Fight!') { sfx.beep(true); banner('Fight!', 'big', view?.practice ? 'Drones incoming: find them on the radar' : '', view?.practice ? 2200 : 1200); vibrate(120); say(view?.practice ? 'Drones incoming' : 'Fight'); }
+      else if (msg.kind === 'hill') { sfx.streak(); vibrate([40, 30, 40]); banner(msg.text, msg.text === 'Contested!' ? '' : 'streak', msg.sub || '', 1600); say(msg.text.replace('!', '')); }
       else if (msg.text === 'Back in!') { banner('Back in!', 'big', msg.sub || '', 2000); vibrate([40, 30, 40]); say('Back in'); }
       else banner(msg.text, msg.kind === 'big' ? 'big' : '', msg.sub || '');
       break;

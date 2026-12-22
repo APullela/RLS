@@ -252,6 +252,7 @@ button.wide [data-icon] { color: var(--accent); }
 .arm .tagline i { font-style: normal; font: 600 11px var(--mono); color: #ffd7a1; background: rgba(255, 159, 10, 0.12); border-radius: 4px; padding: 2px 6px; }
 
 .modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.mode.wide { grid-column: 1 / -1; }
 .mode {
   padding: 12px 10px; border-radius: 6px; background: var(--card); border: 1px solid var(--line);
   display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted);
@@ -392,6 +393,7 @@ em.wins svg { width: 11px; height: 11px; }
 .seg.modes-seg [data-icon] { width: 20px; height: 20px; }
 .mode-blurb { font-size: 13px; color: var(--muted); margin: 0; }
 .seg-mode { display: grid; grid-template-columns: 1fr 1fr; }
+.seg-mode button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .note { padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(255, 159, 10, 0.35); background: rgba(255, 159, 10, 0.08); color: #ffd9a0; font-size: 13px; }
 #scoreList .lv { font: 700 10px var(--mono); font-style: normal; color: #000; background: var(--accent2); border-radius: 3px; padding: 1px 4px; }
 
@@ -619,6 +621,10 @@ body.scoped #pingBtn { display: none; }
 @keyframes medalIn { from { opacity: 0; transform: scale(1.5); } }
 @keyframes medalOut { to { opacity: 0; transform: translateY(-8px); } }
 #tapeMarks b.wanted { --c: #ff453a; border-bottom-color: #ff453a; }
+#tapeMarks b.hill { --c: #ffd60a; border-bottom-color: #ffd60a; border-width: 7px; border-bottom-width: 11px; }
+#zoneMsg.hill { background: rgba(255, 214, 10, 0.16); border-color: rgba(255, 214, 10, 0.6); color: #fff2b3; }
+#zoneMsg.hill.held { background: rgba(255, 214, 10, 0.32); border-color: #ffd60a; color: #fff; }
+#zoneMsg.hill.out { background: rgba(255, 69, 58, 0.22); border-color: rgba(255, 69, 58, 0.75); color: #ffd0cc; }
 #tapeMarks b.wanted small { color: #ffc2bd; }
 #targetId em.bounty { color: var(--accent); }
 #wantedText { color: var(--accent); font-weight: 800; letter-spacing: 0.08em; animation: pulse 1.2s ease-in-out infinite; }

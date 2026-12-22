@@ -785,4 +785,57 @@ const north = { heading: 0, person: true, hue: null };
     assert.equal(!!g.last(q.id, 'wanted'), q.team !== h.team, `${q.id} ${q.team === h.team ? 'is a teammate' : 'is a foe'}`);
   }
 }
+
+// King of the hill: hold it alone to score; contested stops the clock; first to 60 s wins
+{
+  const g = setup({ mode: 'hill' });
+  g.ref.handle('H', { t: 'start' });
+  const hill = g.ref.publicState().hill;
+  assert.ok(hill, 'a hill is placed');
+  assert.ok(Math.abs(distance(hill, at(15)) ) < 0.5, 'halfway between the players');
+  g.advance(20000);
+  g.advance(1000);
+  assert.equal(g.p('H').stats.hill + g.p('A').stats.hill, 0, 'nobody on the hill yet');
+  Object.assign(g.p('H').pos, at(14));
+  g.advance(1000);
+  assert.equal(g.p('H').stats.hill, 1);
+  assert.equal(g.ref.publicState().hill.holder, 'H');
+  assert.equal(g.last('H', 'announce').text, 'Hill captured');
+  assert.match(g.last('A', 'feed').text, /H took the hill/);
+  Object.assign(g.p('A').pos, at(17));
+  g.advance(1000);
+  assert.equal(g.p('H').stats.hill, 1, 'contested: no score');
+  assert.equal(g.p('A').stats.hill, 0);
+  assert.equal(g.ref.publicState().hill.contested, true);
+  assert.equal(g.last('A', 'announce').text, 'Contested!');
+  Object.assign(g.p('A').pos, at(40));
+  for (let i = 0; i < 58; i++) g.advance(1000);
+  assert.equal(g.p('H').stats.hill, 59);
+  assert.equal(g.ref.phase, 'playing');
+  g.advance(1000);
+  assert.equal(g.ref.phase, 'over', 'first to 60 wins');
+  assert.equal(g.ref.winner, 'H');
+}
+{
+  const g = setup({ mode: 'hill', players: ['H', 'A', 'B', 'C'] });
+  g.ref.handle('H', { t: 'settings', teams: 2 });
+  g.ref.handle('H', { t: 'start' });
+  const hill = g.ref.hill;
+  const ps = [...g.ref.players.values()];
+  const t0 = ps.filter((p) => p.team === 0), t1 = ps.filter((p) => p.team === 1);
+  for (const p of ps) Object.assign(p.pos, destination(hill, 90, 40)); // all off the hill
+  g.advance(20000);
+  assert.deepEqual(g.ref.hillScore, [0, 0]);
+  for (const p of t0) Object.assign(p.pos, destination(hill, 0, 3));
+  g.advance(1000);
+  assert.deepEqual(g.ref.hillScore, [1, 0], 'two teammates on it score the team one second');
+  assert.ok(t0.every((p) => p.stats.hill === 1), 'and each of them a second');
+  Object.assign(t1[0].pos, destination(hill, 180, 3));
+  g.advance(1000);
+  assert.deepEqual(g.ref.hillScore, [1, 0], 'contested by the other team');
+  assert.equal(g.ref.publicState().hill.contested, true);
+  g.advance(10 * 60000);
+  assert.equal(g.ref.phase, 'over');
+  assert.equal(g.ref.winnerTeam, 0, 'most hill time when the clock runs out');
+}
 console.log('all referee tests passed');

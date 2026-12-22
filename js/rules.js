@@ -42,6 +42,7 @@ export const MODES = {
   dm:   { name: 'Deathmatch',   blurb: 'Respawn after 10 s. Most eliminations when time runs out wins.' },
   br:   { name: 'Battle royale', blurb: 'One life, and a GPS zone that shrinks. Outside it you lose HP.' },
   gun:  { name: 'Gun game',      blurb: 'Respawns. Every kill swaps your weapon for the next one. The first kill with the pistol wins.' },
+  hill: { name: 'King of the hill', blurb: 'Respawns. The hill is a GPS circle where everyone starts. Score a second for every second you hold it alone; nobody scores while it is contested. First to 60 s wins.' },
 };
 
 /**
@@ -66,6 +67,7 @@ export const ZONE_DPS = 3;         // HP per second outside the zone
 export const UAV_MS = 15000;       // scan length earned by a 3-kill streak
 export const GRENADES = 1;         // per life
 export const ARMOR_MAX = 100;      // armour soaks half of each hit until it runs out
+export const HILL = { r: 12, target: 60 }; // metres; seconds to win
 export const DROP = { firstMs: 45000, everyMs: 90000, lastsMs: 120000, reach: 8, max: 2 };
 export const GRENADE = { fuseMs: 2500, radius: 9, dmg: 70, minDmg: 15, range: [8, 40], warn: 25 };
 
