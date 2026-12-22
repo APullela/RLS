@@ -13,6 +13,8 @@ const TIMEOUT_MS = 15000;   // a silent player is treated as gone
 const MAX_SPEED = 15;       // m/s; faster GPS jumps are ignored as spoofing or glitches
 const LAG_MS = 250;         // allowance for network delay on reloads and fire rate
 const GRACE_MS = 45000;     // a dropped player has this long to reconnect mid-game
+const PHOTO_MS = 10000;     // a kill-cam photo must follow its kill within this
+const PHOTO_MAX = 60000;    // characters in a kill-cam photo's data URL
 
 const SETTINGS = {
   mode: Object.keys(MODES),
@@ -94,6 +96,7 @@ export class Referee {
     p.stats = { shots: 0, hits: 0, heads: 0, dmg: 0, kills: 0, deaths: 0, longest: 0 };
     p.uavUntil = 0;
     p.protectedUntil = 0;
+    p.tag = null;
   }
 
   publicState() {
@@ -196,6 +199,7 @@ export class Referee {
       case 'heal': if (p) this.heal(p, now); return;
       case 'grenade': if (p) this.throwNade(p, msg, now); return;
       case 'shot': if (p) this.shot(p, msg, now); return;
+      case 'photo': if (p) this.photo(p, msg, now); return;
     }
   }
 
@@ -364,9 +368,23 @@ export class Referee {
     if (head) shooter.stats.heads++;
     shooter.stats.longest = Math.max(shooter.stats.longest, Math.round(r.dist));
     const { dmg, killed } = this.damage(target, shooter, damageAt(w, r.dist, head), w.name, now, { head, dist: Math.round(r.dist) });
-    reply({ hit: true, target: target.name, dmg, head, killed, dist: Math.round(r.dist), ammo: shooter.ammo });
     this.checkEnd(now);
+    if (killed) shooter.tag = { victim: target, t: now, dist: Math.round(r.dist), weapon: w.name, sent: false, final: this.phase === 'over' };
+    // Everyone sees the new state before the shooter hears back: the host's own reply arrives at once,
+    // and its kill-cam photo must not reach the victim before the news that they are down.
     this.push();
+    reply({ hit: true, target: target.name, dmg, head, killed, dist: Math.round(r.dist), ammo: shooter.ammo });
+  }
+
+  /** Kill cam: the shooter's photo of their last kill goes to the player they hit, or to everyone if it ended the round. */
+  photo(p, msg, now) {
+    const tag = p.tag, img = msg.img;
+    if (!tag || tag.sent || now - tag.t > PHOTO_MS) return;
+    if (typeof img !== 'string' || img.length > PHOTO_MAX || !img.startsWith('data:image/jpeg;base64,')) return;
+    tag.sent = true;
+    const info = { t: 'photo', img, by: p.name, byId: p.id, victim: tag.victim.name, victimId: tag.victim.id, weapon: tag.weapon, dist: tag.dist };
+    if (tag.final) this.broadcast({ ...info, final: true });
+    else this.send(tag.victim.id, info);
   }
 
   /** Practice: the drone nearest the aim, if one is close enough to it in bearing and height. */

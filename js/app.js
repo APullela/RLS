@@ -534,6 +534,7 @@ async function fire() {
   lastFire = now;
   kit.ammo--;
   const heading = sensors.heading; // aim at the moment of the shot
+  if (!view.practice) snapFrame();
 
   sfx.shoot(myWeaponId());
   vibrate(w.dmg > 40 ? 40 : 15);
@@ -678,6 +679,96 @@ $('#tipsOk').addEventListener('click', () => {
   $('#tips').classList.add('hidden');
   localStorage.setItem('camtag-tips', '1');
 });
+
+/* ================= kill cam ================= */
+// Every shot keeps a small photo of what was under the crosshair. When the host confirms a
+// kill, the photo is stamped and sent: to the player it got, or to everyone if it ended the
+// round. Photos live only in memory and only travel between the phones in this game.
+const CAM_W = 240, CAM_H = 300;
+const camShot = document.createElement('canvas');
+camShot.width = CAM_W; camShot.height = CAM_H;
+let camShotInfo = null;
+let myTags = [];
+
+function snapFrame() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) { camShotInfo = null; return; }
+  const s = Math.max(innerWidth / vw, innerHeight / vh) * (zoom || 1); // screen pixels per video pixel
+  let w = Math.min(innerWidth * 0.8, innerHeight * 0.64) / s;
+  let h = (w * CAM_H) / CAM_W;
+  if (h > vh) { h = vh; w = (h * CAM_W) / CAM_H; }
+  if (w > vw) { w = vw; h = (w * CAM_H) / CAM_W; }
+  try {
+    camShot.getContext('2d').drawImage(video, (vw - w) / 2, (vh - h) / 2, w, h, 0, 0, CAM_W, CAM_H);
+    camShotInfo = { weapon: myWeapon().name, t: Date.now() };
+  } catch { camShotInfo = null; }
+}
+
+function stampFrame(target, dist) {
+  if (!camShotInfo || Date.now() - camShotInfo.t > 5000) return null;
+  const c = camShot.getContext('2d');
+  const W = CAM_W, H = CAM_H, cx = W / 2, cy = H / 2;
+  const font = (w, px) => `${w} ${px}px "Chakra Petch", system-ui, sans-serif`;
+  const vig = c.createRadialGradient(cx, cy, W * 0.3, cx, cy, W * 0.9);
+  vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(0,0,0,0.55)');
+  c.fillStyle = vig; c.fillRect(0, 0, W, H);
+  c.strokeStyle = '#ff453a'; c.lineWidth = 2;
+  c.beginPath(); c.arc(cx, cy, 15, 0, Math.PI * 2); c.stroke();
+  c.beginPath();
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { c.moveTo(cx + dx * 7, cy + dy * 7); c.lineTo(cx + dx * 26, cy + dy * 26); }
+  c.stroke();
+  c.strokeStyle = 'rgba(255,255,255,0.85)';
+  const k = 14, m = 9;
+  for (const [x, y, dx, dy] of [[m, m, 1, 1], [W - m, m, -1, 1], [m, H - m, 1, -1], [W - m, H - m, -1, -1]]) {
+    c.beginPath(); c.moveTo(x, y + dy * k); c.lineTo(x, y); c.lineTo(x + dx * k, y); c.stroke();
+  }
+  const band = c.createLinearGradient(0, H - 78, 0, H);
+  band.addColorStop(0, 'rgba(0,0,0,0)'); band.addColorStop(1, 'rgba(0,0,0,0.8)');
+  c.fillStyle = band; c.fillRect(0, H - 78, W, 78);
+  c.fillStyle = '#ff453a'; c.font = font(700, 11);
+  c.beginPath(); c.arc(20, 25, 4, 0, Math.PI * 2); c.fill();
+  c.fillText('KILL CAM', 29, 29);
+  c.fillStyle = '#fff'; c.font = font(700, 19);
+  c.fillText(`TAGGED ${String(target).toUpperCase()}`, 16, H - 34, W - 32);
+  c.fillStyle = 'rgba(255,255,255,0.75)'; c.font = font(600, 12);
+  c.fillText(`${camShotInfo.weapon} · ${dist} m · by ${me.name || 'you'}`, 16, H - 16, W - 32);
+  camShotInfo = null; // one photo per shot
+  try { return camShot.toDataURL('image/jpeg', 0.72); } catch { return null; }
+}
+
+function shareKillCam(target, dist) {
+  const img = stampFrame(target, dist);
+  if (!img) return;
+  net.toHost({ t: 'photo', img });
+  myTags.push({ img, caption: `${target} · ${dist} m` });
+  if (myTags.length > 12) myTags.shift();
+  renderMyTags(); // the results may already be up if this kill ended the round
+}
+
+function renderMyTags() {
+  $('#myTags').hidden = !myTags.length;
+  setHTML($('#myTags .strip'), myTags.map((t, i) => `<button class="tagthumb" data-i="${i}" aria-label="${esc(t.caption)}"><img src="${t.img}" alt=""></button>`).join(''));
+}
+
+function showCam(fig, img, caption) {
+  fig.querySelector('img').src = img;
+  fig.querySelector('figcaption').textContent = caption;
+  fig.hidden = false;
+}
+
+function clearKillCams() {
+  myTags = [];
+  for (const id of ['#deadCam', '#finalCam']) { $(id).hidden = true; $(id).querySelector('img').removeAttribute('src'); }
+  $('#deadOverlay').classList.remove('has-cam');
+}
+
+$('#myTags').addEventListener('click', (e) => {
+  const t = myTags[e.target.closest('.tagthumb')?.dataset.i];
+  if (!t) return;
+  showCam($('#lightbox .killcam'), t.img, t.caption);
+  $('#lightbox').classList.remove('hidden');
+});
+$('#lightbox').addEventListener('click', () => $('#lightbox').classList.add('hidden'));
 
 /* ================= HUD ================= */
 
@@ -1121,6 +1212,7 @@ function renderGame() {
   }
   if (me.wasAlive && !m.alive && !over) { sfx.out(); vibrate([200, 80, 200]); if (zoom > 1) setZoom(1); }
   if (!me.wasAlive && m.alive && view.phase === 'playing') { renderAmmo(); }
+  if (m.alive && !$('#deadCam').hidden) { $('#deadCam').hidden = true; $('#deadOverlay').classList.remove('has-cam'); }
   me.wasAlive = m.alive;
 
   $('#overOverlay').classList.toggle('hidden', !over);
@@ -1216,6 +1308,7 @@ function renderResults() {
     ['Most damage', best((p) => p.stats.dmg), (p) => `${p.stats.dmg} damage`],
   ].filter(([, p]) => p);
   $('#awards').innerHTML = awards.map(([title, p, fmt]) => `<div class="award"><i>${icon(AWARD_ICON[title])}</i><div><b>${title}</b><span>${esc(p.name)}</span> <span class="hint">${fmt(p)}</span></div></div>`).join('');
+  renderMyTags();
   $('#againBtn').hidden = !net.isHost;
   $('#waitHost').hidden = net.isHost;
 }
@@ -1245,7 +1338,7 @@ function onServerMsg(msg) {
           screen.orientation?.lock?.('portrait').catch(() => {}); // only allowed when installed or fullscreen
           if (!localStorage.getItem('camtag-tips')) $('#tips').classList.remove('hidden');
         }
-        if (prev === 'lobby' && msg.phase === 'scatter') { vibrate([60, 40, 60]); sfx.beep(); }
+        if (prev === 'lobby' && msg.phase === 'scatter') { vibrate([60, 40, 60]); sfx.beep(); clearKillCams(); }
         if (prev !== 'over' && msg.phase === 'over') {
           const won = msg.settings.teams === 2 ? msg.winnerTeam === mine()?.team : msg.winner === me.id;
           won ? sfx.streak() : sfx.out();
@@ -1285,6 +1378,7 @@ function onServerMsg(msg) {
           shotMessage(msg.killed ? 'Drone down!' : `Drone −${msg.dmg}`, kind);
           if (msg.killed) droneBoom(msg.drone);
         } else shotMessage(msg.killed ? `Eliminated ${msg.target}!` : `${msg.head ? 'HEADSHOT · ' : ''}${msg.target} −${msg.dmg} · ${msg.dist} m`, kind);
+        if (msg.killed && !msg.drone && !view?.practice) shareKillCam(msg.target, msg.dist);
         if (msg.killed) { sfx.kill(); vibrate([30, 30, 60]); } else if (msg.head) sfx.head(); else sfx.hit();
       } else if (!msg.quiet) {
         shotMessage(msg.reason, 'miss');
@@ -1326,6 +1420,14 @@ function onServerMsg(msg) {
       sfx.boom(msg.dist);
       if (msg.dist < 25) { vibrate(150); document.body.classList.remove('shake'); void document.body.offsetWidth; document.body.classList.add('shake'); }
       break;
+    case 'photo': {
+      if (msg.final) showCam($('#finalCam'), msg.img, `Final shot · ${msg.by} → ${msg.victim} · ${msg.weapon} · ${msg.dist} m`);
+      else if (msg.victimId === me.id && !mine()?.alive) {
+        showCam($('#deadCam'), msg.img, `Caught on ${msg.by}'s camera · ${msg.dist} m`);
+        $('#deadOverlay').classList.add('has-cam');
+      }
+      break;
+    }
     case 'scan':
       if (!scanData || scanData.until !== msg.until) sfx.scan();
       scanData = { targets: msg.targets, until: msg.until };

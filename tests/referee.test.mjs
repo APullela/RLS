@@ -463,3 +463,50 @@ console.log('all referee tests passed');
   assert.equal(t.ref.phase, 'over');
   for (const p of t.ref.players.values()) assert.equal(p.wins, p.team === t.p('H').team ? 1 : 0, `team win for ${p.id}`);
 }
+
+// Kill cam: the shooter's photo reaches the player they took out, or everyone when it ends the round
+{
+  const g = setup({ players: ['H', 'A', 'B'] });
+  g.ref.handle('H', { t: 'start' });
+  g.advance(20000);
+  const jpeg = 'data:image/jpeg;base64,' + 'A'.repeat(2000);
+  g.ref.handle('A', { t: 'photo', img: jpeg });
+  assert.equal(g.last('H', 'photo'), undefined, 'no kill, no photo');
+  const killA = () => { for (let i = 0; i < 12 && g.p('A').alive; i++) { g.advance(WEAPONS.rifle.fireMs + 50); g.ref.handle('H', { t: 'shot', ...north }); } };
+  killA();
+  assert.equal(g.p('A').alive, false);
+  assert.equal(g.ref.phase, 'playing', 'B is still in');
+  g.ref.handle('H', { t: 'photo', img: 'data:image/png;base64,AAAA' });
+  g.ref.handle('H', { t: 'photo', img: 'data:image/jpeg;base64,' + 'A'.repeat(70000) });
+  assert.equal(g.last('A', 'photo'), undefined, 'only small JPEGs are passed on');
+  g.ref.handle('H', { t: 'photo', img: jpeg });
+  const ph = g.last('A', 'photo');
+  assert.equal(ph?.img, jpeg, 'the victim gets the photo');
+  assert.equal(ph.by, 'H');
+  assert.equal(ph.victimId, 'A');
+  assert.equal(ph.final, undefined);
+  assert.equal(g.last('B', 'photo'), undefined, 'nobody else does mid-round');
+  g.ref.handle('H', { t: 'photo', img: jpeg + 'B' });
+  assert.equal(g.last('A', 'photo').img, jpeg, 'one photo per kill');
+
+  // the last kill ends the round: its photo goes to everyone
+  for (let i = 0; i < 12 && g.p('B').alive; i++) { g.advance(WEAPONS.rifle.fireMs + 50); g.ref.handle('H', { t: 'shot', heading: 90, person: true, hue: null }); }
+  assert.equal(g.ref.phase, 'over');
+  g.advance(PROTECT_MS + 6000);
+  g.ref.handle('H', { t: 'photo', img: jpeg });
+  assert.equal(g.last('B', 'photo'), undefined, 'too late');
+}
+{
+  const g = setup();
+  g.ref.handle('H', { t: 'start' });
+  g.advance(20000);
+  for (let i = 0; i < 12 && g.p('A').alive; i++) { g.advance(WEAPONS.rifle.fireMs + 50); g.ref.handle('H', { t: 'shot', ...north }); }
+  assert.equal(g.ref.phase, 'over');
+  const jpeg = 'data:image/jpeg;base64,' + 'C'.repeat(500);
+  g.ref.handle('H', { t: 'photo', img: jpeg });
+  for (const id of ['H', 'A']) {
+    const ph = g.last(id, 'photo');
+    assert.equal(ph?.final, true, `final shot sent to ${id}`);
+    assert.equal(ph.victim, 'A');
+  }
+}

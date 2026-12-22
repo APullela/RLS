@@ -681,6 +681,24 @@ body.scoped #scope { display: block; }
 #deadOverlay h2 { font-size: 40px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); text-shadow: 0 3px 12px #000; }
 #deadBy { font-weight: 700; text-shadow: 0 1px 4px #000; margin: 0; }
 #overOverlay { overflow-y: auto; justify-content: flex-start; }
+#deadOverlay.has-cam { padding-top: calc(var(--safe-t) + 15vh); background: rgba(28, 0, 0, 0.72); }
+
+/* kill cam */
+.killcam { margin: 6px auto 2px; width: min(220px, 60vw); }
+.killcam img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 6px; background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.2); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6), 0 0 0 4px rgba(255, 69, 58, 0.12); }
+.killcam figcaption { margin-top: 8px; font-size: 12px; font-weight: 600; color: rgba(255, 255, 255, 0.8); text-shadow: 0 1px 4px #000; }
+#deadCam { width: min(220px, 58vw, 32vh); }
+#deadCam img { transform: rotate(-2deg); animation: camIn 0.35s ease-out; }
+@keyframes camIn { from { opacity: 0; transform: rotate(-6deg) scale(1.12); } }
+.killcam.final { width: min(240px, 64vw); }
+.killcam.final img { border-color: rgba(255, 214, 10, 0.5); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6), 0 0 0 4px rgba(255, 214, 10, 0.12); }
+.tagstrip { text-align: left; }
+.tagstrip .strip { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0 4px; }
+.overlay .tagthumb { flex: none; width: 64px; padding: 0; border-radius: 6px; overflow: hidden; background: #000; }
+.tagthumb img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; }
+#lightbox { z-index: 12; pointer-events: auto; background: rgba(5, 6, 8, 0.92); }
+#lightbox .killcam { width: min(340px, 84vw); }
 .over-inner { width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 12px; margin: auto 0; }
 .kicker { margin: 0; font-size: 12px; font-weight: 800; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); }
 .awards { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

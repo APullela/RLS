@@ -278,6 +278,7 @@
     <div id="deadOverlay" class="overlay hidden">
       <h2 id="deadTitle">Eliminated</h2>
       <p id="deadBy"></p>
+      <figure id="deadCam" class="killcam" hidden><img alt="The shot that got you"><figcaption></figcaption></figure>
       <p id="deadNote" class="hint">You're spectating until the round ends.</p>
     </div>
 
@@ -286,12 +287,18 @@
         <p class="kicker" id="overKicker">Round over</p>
         <h2 id="winnerText">Game over</h2>
         <div id="champ" class="champ" hidden></div>
+        <figure id="finalCam" class="killcam final" hidden><img alt="The final shot"><figcaption></figcaption></figure>
         <div id="awards" class="awards"></div>
+        <div id="myTags" class="tagstrip" hidden><p class="kicker">Your kill cam</p><div class="strip"></div></div>
         <table id="results" class="results"></table>
         <button id="againBtn" class="primary big">Back to lobby</button>
         <p id="waitHost" class="hint">Waiting for the host…</p>
         <button id="exitBtn" class="ghost">Leave game</button>
       </div>
+    </div>
+    <div id="lightbox" class="overlay hidden">
+      <figure class="killcam big"><img alt=""><figcaption></figcaption></figure>
+      <p class="hint">Tap to close · press and hold the photo to save it</p>
     </div>
   </section>
 </body>
